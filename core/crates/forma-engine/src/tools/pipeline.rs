@@ -14,7 +14,9 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use forma_edit::{Command, GlyphRef, KernRefInput};
-use forma_model::{Actor, Font, GlyphId, KernRef, MasterId, Rev};
+use forma_model::{
+    Actor, Font, GlyphId, KernRef, MasterId, Provenance, ProvenanceDetail, Rev, Review, Source,
+};
 use forma_trace::{Extractor, Fidelity, RowMatch};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -28,7 +30,7 @@ use crate::tools::components::{
     GlyphComposeOpArgs, MarkPlacement, MarkPosition, glyph_compose_commands,
 };
 use crate::tools::inputs::{CodePoint, find_master};
-use crate::tools::kerning::{KerningAutoOpArgs, kerning_auto_commands, kerning_glyphs};
+use crate::tools::kerning::{KerningAutoOpArgs, input_of, kerning_auto_commands, kerning_glyphs};
 use crate::tools::metrics::{SpacingAutoOpArgs, plan_spacing, realign_composites};
 use crate::tools::mutate::{Edit, Mutation, MutationResult, OpArgs, mutate};
 use crate::tools::plans::OrPlan;
@@ -117,14 +119,22 @@ const ACCENTED_WEST: [(char, &str, &str); 44] = [
 ];
 
 /// The profile `font_from_image` uses when none is given: `latin-es-en`
-/// when the layout draws a lowercase letter or the document already has a
+/// when the layout draws a lowercase letter (see [`is_lowercase_letter`]) or
+/// the document already has a
 /// glyph that encodes only a basic lowercase letter (U+0061 to U+007A);
 /// otherwise `unicase-es`, where a capital also answers for its lowercase.
+/// Whether `c` is the lowercase of a capital: `ª`, `º` and the other
+/// lowercase characters without a capital (Unicode Other_Lowercase) are
+/// not, so that a sheet of capitals with Spanish ordinals stays unicase.
+fn is_lowercase_letter(c: char) -> bool {
+    c.is_lowercase() && c.to_uppercase().ne(std::iter::once(c))
+}
+
 fn default_profile(font: &Font, layout: &[String]) -> &'static str {
     let drawn = layout
         .iter()
         .flat_map(|row| row.chars())
-        .any(char::is_lowercase);
+        .any(is_lowercase_letter);
     let owned = font
         .glyphs
         .values()
@@ -654,7 +664,7 @@ fn sheet_scales(
                 xs.entry(row).or_default().push(*only);
             }
         }
-        if ch.is_lowercase() {
+        if is_lowercase_letter(*ch) {
             lower_rows.insert(row);
         }
         if ch.is_alphabetic() {
@@ -767,6 +777,132 @@ fn release_code(font: &Font, code: u32, keep: &str) -> Option<(String, Command)>
     ))
 }
 
+/// What the kern stage does.
+enum KernPlan {
+    /// These commands, which fit in the transaction; `grouped` when the
+    /// pairs go through groups of look-alike sides.
+    Fits { cmds: Vec<Command>, grouped: bool },
+    /// Kerning would take this many commands, more than the transaction has
+    /// room for: nothing is changed.
+    TooMany(usize),
+}
+
+/// The commands that kern `glyphs` (the glyphs of this call) among
+/// themselves and against `partners`, in at most `room` commands.
+///
+/// First the pairs whose sides are all glyphs of this call go, and the
+/// groups made only of them that no other pair uses (an earlier call's):
+/// the user's pairs, and every pair with another glyph, stay. Then the new
+/// pairs: glyph to glyph if they fit, else through groups (without
+/// partners only: a group would gather old glyphs too). Against partners
+/// only the pairs with a glyph of this call are kept. Everything is
+/// computed before anything changes, so too many commands change nothing.
+fn kern_commands(
+    font: &Font,
+    master: MasterId,
+    glyphs: &[GlyphRef],
+    partners: &[GlyphRef],
+    room: usize,
+) -> Result<KernPlan, ToolError> {
+    let mine: BTreeSet<GlyphId> = glyphs.iter().filter_map(|r| r.resolve(font)).collect();
+    let all_mine =
+        |side: &KernRef| match side {
+            KernRef::Glyph(id) => mine.contains(id),
+            KernRef::Group(id) => font.kerning.groups.get(id).is_some_and(|g| {
+                !g.members.is_empty() && g.members.iter().all(|m| mine.contains(m))
+            }),
+        };
+    let stale: Vec<(KernRef, KernRef)> = font
+        .kerning
+        .pairs
+        .get(&master)
+        .into_iter()
+        .flat_map(|pairs| pairs.keys())
+        .filter(|(first, second)| all_mine(first) && all_mine(second))
+        .copied()
+        .collect();
+    let mut clear: Vec<Command> = stale
+        .iter()
+        .map(|(first, second)| Command::SetKerningPair {
+            master: Some(master),
+            first: input_of(font, *first),
+            second: input_of(font, *second),
+            value: 0.0,
+        })
+        .collect();
+    for group in font.kerning.groups.values() {
+        let used = font.kerning.pairs.iter().any(|(m, pairs)| {
+            pairs.keys().any(|key| {
+                (key.0 == KernRef::Group(group.id) || key.1 == KernRef::Group(group.id))
+                    && !(*m == master && stale.contains(key))
+            })
+        });
+        if all_mine(&KernRef::Group(group.id)) && !used {
+            clear.push(Command::DeleteKerningGroup {
+                name: group.name.clone(),
+                side: group.side,
+            });
+        }
+    }
+    let cleared = Steps::of(&Arc::new(font.clone()), clear.clone())?.after;
+    let kern = |grouping: bool| -> Result<Vec<Command>, ToolError> {
+        let mut list = glyphs.to_vec();
+        list.extend(partners.iter().cloned());
+        let (_, cmds) = kerning_auto_commands(
+            &cleared,
+            KerningAutoOpArgs {
+                master: Some(master),
+                glyphs: Some(list),
+                strength: None,
+                min_value: None,
+                max_ratio: None,
+                min_distance: None,
+                grouping: Some(grouping),
+                replace: false,
+                detail: Detail::Summary,
+            },
+        )?;
+        if partners.is_empty() {
+            return Ok(cmds);
+        }
+        let new = |side: &KernRefInput| match side {
+            KernRefInput::Glyph(r) => r.resolve(&cleared).is_some_and(|id| mine.contains(&id)),
+            KernRefInput::Group(_) => false,
+        };
+        Ok(cmds
+            .into_iter()
+            .filter(|cmd| {
+                matches!(cmd, Command::SetKerningPair { first, second, .. }
+                    if new(first) || new(second))
+            })
+            .collect())
+    };
+    let ungrouped = kern(false)?;
+    if clear.len() + ungrouped.len() <= room {
+        clear.extend(ungrouped);
+        return Ok(KernPlan::Fits {
+            cmds: clear,
+            grouped: false,
+        });
+    }
+    if !partners.is_empty() {
+        return Ok(KernPlan::TooMany(clear.len() + ungrouped.len()));
+    }
+    match kern(true) {
+        Ok(grouped) if clear.len() + grouped.len() <= room => {
+            clear.extend(grouped);
+            Ok(KernPlan::Fits {
+                cmds: clear,
+                grouped: true,
+            })
+        }
+        Ok(grouped) => Ok(KernPlan::TooMany(clear.len() + grouped.len())),
+        // A group of the font that keeps other glyphs holds one of these:
+        // the groups cannot be planned around it.
+        Err(_) => Ok(KernPlan::TooMany(clear.len() + ungrouped.len())),
+    }
+}
+
 /// Whether a source label says the image was made by AI: a word `IA` or
 /// `AI`, in any case.
 fn labeled_ai(label: &str) -> bool {
@@ -785,9 +921,26 @@ fn has_ink(font: &Font, name: &str, master: MasterId) -> Result<bool, ToolError>
         .map_err(|error| ToolError::invalid_argument(error.to_string()))
 }
 
+/// The strategy the provenance of a `dotlessi` derived from `i` records, so
+/// that a later call can tell it from one drawn by hand.
+const DERIVED_FROM_I: &str = "derive:i";
+
+/// Whether the `dotlessi` of `font` is one [`derive_dotless_i`] made.
+fn dotless_is_derived(font: &Font) -> bool {
+    font.glyph_by_name("dotlessi")
+        .and_then(|g| g.provenance.as_ref())
+        .is_some_and(|p| {
+            p.source == Source::Composed
+                && matches!(&p.detail, ProvenanceDetail::Synthesized { strategy, .. }
+                    if strategy == DERIVED_FROM_I)
+        })
+}
+
 /// Adds `dotlessi` (U+0131), derived from `i` without its dot, when the
-/// font has an `i` and no `dotlessi`; when `i` has no separate dot, says
-/// that `dotlessi` (and so `í`) needs a design.
+/// font has an `i` and no `dotlessi`; derives it again when this call traced
+/// the `i` (`i_traced`) and the `dotlessi` is one derived before (a drawn
+/// one stays). When `i` has no separate dot, says that `dotlessi` (and so
+/// `í`) needs a design.
 fn derive_dotless_i(
     steps: &mut Steps,
     master: MasterId,
@@ -799,7 +952,8 @@ fn derive_dotless_i(
     let Some(i) = font.glyph_by_name("i") else {
         return Ok(());
     };
-    if font.glyph_by_name(NAME).is_some() {
+    let again = font.glyph_by_name(NAME).is_some();
+    if again && !(produced.contains("i") && dotless_is_derived(font)) {
         return Ok(());
     }
     let advance_width = i
@@ -808,16 +962,50 @@ fn derive_dotless_i(
         .map_or(0.0, |layer| layer.advance_width);
     match crate::tools::dotless::dotless_i(font, master)? {
         Some(paths) => {
-            let taken = font.glyphs.values().any(|g| g.unicodes.contains(&0x131));
-            let cmd = Command::CreateGlyph {
-                name: NAME.to_owned(),
-                unicodes: if taken { Vec::new() } else { vec![0x131] },
-                advance_width,
-                paths,
+            if again {
+                steps.push(Command::SetOutline {
+                    glyph: GlyphRef::Name(NAME.to_owned()),
+                    master: Some(master),
+                    paths,
+                })?;
+                steps.push(Command::SetMetrics {
+                    glyph: GlyphRef::Name(NAME.to_owned()),
+                    master: Some(master),
+                    advance_width: Some(advance_width),
+                    lsb: None,
+                    rsb: None,
+                })?;
+            } else {
+                let taken = font.glyphs.values().any(|g| g.unicodes.contains(&0x131));
+                steps.push(Command::CreateGlyph {
+                    name: NAME.to_owned(),
+                    unicodes: if taken { Vec::new() } else { vec![0x131] },
+                    advance_width,
+                    paths,
+                })?;
+            }
+            // Made from i like a composite from its base: it follows i.
+            let detail = ProvenanceDetail::Synthesized {
+                recipe: NAME.to_owned(),
+                recipe_version: 1,
+                strategy: DERIVED_FROM_I.to_owned(),
+                sources: vec!["i".to_owned()],
+                style_score: 1.0,
             };
-            steps.push(cmd)?;
+            steps.push(Command::SetProvenance {
+                glyph: GlyphRef::Name(NAME.to_owned()),
+                provenance: Some(Provenance::pending(Source::Composed, 0, detail)),
+            })?;
             produced.insert(NAME.to_owned());
         }
+        None if again => attention.push(AttentionItem {
+            kind: "needs_design".into(),
+            glyph: Some(NAME.to_owned()),
+            row: None,
+            reason: "the new i has no separate dot to take off: dotlessi keeps the old design; \
+                     draw it again"
+                .into(),
+        }),
         None => attention.push(AttentionItem {
             kind: "needs_design".into(),
             glyph: Some(NAME.to_owned()),
@@ -930,10 +1118,6 @@ fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<P
             .with_details(json!({ "existing": existing })));
         }
     }
-    let traced_names: BTreeSet<String> = matched
-        .iter()
-        .map(|(_, ch)| forma_validate::charset::glyph_name(u32::from(*ch)))
-        .collect();
     for (group, ch) in &matched {
         let cp = u32::from(*ch);
         let name = forma_validate::charset::glyph_name(cp);
@@ -957,12 +1141,10 @@ fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<P
                 .values()
                 .find(|g| g.name != name && g.unicodes.contains(&code));
             // A lowercase a unicase capital also answers for moves to its
-            // own glyph.
-            if code == cp
-                && holder.is_some_and(|g| {
-                    !traced_names.contains(&g.name) && g.unicodes.first() != Some(&code)
-                })
-            {
+            // own glyph, also when that capital is traced again in this
+            // call: the release runs before any glyph of the layout, in
+            // whatever order the layout lists them.
+            if code == cp && holder.is_some_and(|g| g.unicodes.first() != Some(&code)) {
                 released.push((code, name.clone()));
                 unicodes.push(CodePoint(code));
                 continue;
@@ -1424,7 +1606,8 @@ fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<P
         stages.push(stage("space", "skipped", json!({}), started));
     }
 
-    // Kern the letters the call traced or composed among themselves; the
+    // Kern the letters the call traced or composed among themselves and, in
+    // add mode, against the glyphs the font already had (To, Va); the
     // synthesized glyphs wait for their review (then kerning_auto).
     let started = Instant::now();
     let to_kern: Vec<GlyphRef> = produced
@@ -1433,73 +1616,52 @@ fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<P
         .map(|n| GlyphRef::Name(n.clone()))
         .collect();
     if run_kern && steps.after.glyph_by_name("H").is_some() && to_kern.len() > 1 {
-        // Only the pairs between two glyphs of this call are replaced: the
-        // user's pairs, and every pair with a glyph the call did not make,
-        // stay as they are.
-        let mine: BTreeSet<GlyphId> = to_kern
-            .iter()
-            .filter_map(|r| r.resolve(&steps.after))
-            .collect();
-        let stale: Vec<Command> = steps
-            .after
-            .kerning
-            .pairs
-            .get(&master)
-            .into_iter()
-            .flat_map(|pairs| pairs.keys())
-            .filter_map(|(first, second)| match (first, second) {
-                (KernRef::Glyph(a), KernRef::Glyph(b)) if mine.contains(a) && mine.contains(b) => {
-                    Some(Command::SetKerningPair {
-                        master: Some(master),
-                        first: KernRefInput::Glyph(GlyphRef::Id(*a)),
-                        second: KernRefInput::Glyph(GlyphRef::Id(*b)),
-                        value: 0.0,
-                    })
+        let partners: Vec<GlyphRef> = if op.mode == Mode::Add {
+            kerning_glyphs(&steps.after, None, master)?
+                .into_iter()
+                .filter_map(|id| steps.after.glyphs.get(&id))
+                .filter(|g| {
+                    !produced.contains(&g.name)
+                        && !g.name.starts_with('.')
+                        && !g.provenance.as_ref().is_some_and(|p| {
+                            p.source == Source::Synthesized && p.review == Review::Pending
+                        })
+                })
+                .map(|g| GlyphRef::Id(g.id))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let room = MAX_BATCH_OPS.saturating_sub(steps.cmds.len());
+        match kern_commands(&steps.after, master, &to_kern, &partners, room) {
+            Ok(KernPlan::Fits { cmds, grouped }) => {
+                let count = cmds.len();
+                for cmd in cmds {
+                    steps.push(cmd)?;
                 }
-                _ => None,
-            })
-            .collect();
-        for cmd in stale {
-            steps.push(cmd)?;
-        }
-        match kerning_auto_commands(
-            &steps.after,
-            KerningAutoOpArgs {
-                master: op.master,
-                glyphs: Some(to_kern),
-                strength: None,
-                min_value: None,
-                max_ratio: None,
-                min_distance: None,
-                grouping: Some(false),
-                replace: false,
-                detail: Detail::Summary,
-            },
-        ) {
-            Ok((_, cmds)) if steps.cmds.len() + cmds.len() > MAX_BATCH_OPS => {
+                stages.push(stage(
+                    "kern",
+                    "ok",
+                    json!({ "commands": count, "grouped": grouped }),
+                    started,
+                ));
+            }
+            Ok(KernPlan::TooMany(count)) => {
                 attention.push(AttentionItem {
                     kind: "stage_failed".into(),
                     glyph: None,
                     row: None,
                     reason: format!(
-                        "kerning takes {} commands, too many for the same transaction: kern \
-                         with kerning_auto afterwards",
-                        cmds.len()
+                        "kerning takes {count} commands, too many for the same transaction: \
+                         the kerning stays as it was; kern with kerning_auto afterwards"
                     ),
                 });
                 stages.push(stage(
                     "kern",
                     "skipped",
-                    json!({ "commands": cmds.len() }),
+                    json!({ "commands": count }),
                     started,
                 ));
-            }
-            Ok((_, cmds)) => {
-                let count = cmds.len();
-                for cmd in cmds {
-                    steps.push(cmd)?;
-                }
-                stages.push(stage("kern", "ok", json!({ "commands": count }), started));
             }
             Err(error) => {
                 attention.push(AttentionItem {
@@ -1959,5 +2121,23 @@ fn font_from_image(
             Err(error)
         }
         other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ordinals_do_not_make_a_sheet_lowercase() {
+        let font = Font::new("Caps", 1000);
+        let caps = |extra: &str| vec!["ABCDEFGHI".to_owned(), extra.to_owned()];
+        // ª and º are lowercase in Unicode but have no capital: a caps sheet
+        // with Spanish ordinals stays unicase.
+        assert_eq!(default_profile(&font, &caps("ªº")), "unicase-es");
+        assert_eq!(default_profile(&font, &caps("abc")), "latin-es-en");
+        assert!(!is_lowercase_letter('ª') && !is_lowercase_letter('º'));
+        assert!(is_lowercase_letter('a') && is_lowercase_letter('ñ') && is_lowercase_letter('ß'));
+        assert!(!is_lowercase_letter('A') && !is_lowercase_letter('1'));
     }
 }

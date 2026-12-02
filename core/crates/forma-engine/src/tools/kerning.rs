@@ -545,7 +545,7 @@ impl OpArgs for KerningAutoOpArgs {
 }
 
 /// A side of a pair as a command names it.
-fn input_of(font: &Font, reference: KernRef) -> KernRefInput {
+pub(crate) fn input_of(font: &Font, reference: KernRef) -> KernRefInput {
     match reference {
         KernRef::Glyph(id) => KernRefInput::Glyph(GlyphRef::Id(id)),
         KernRef::Group(id) => KernRefInput::Group(

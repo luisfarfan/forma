@@ -40,6 +40,23 @@ fn rev(engine: &mut Engine, doc: &str) -> u64 {
         .expect("rev")
 }
 
+/// Calls `tool`; when the change needs approval (a destructive retrace),
+/// commits its plan, as an agent does once the user agrees.
+#[track_caller]
+fn approved(engine: &mut Engine, tool: &str, args: Value) -> Value {
+    match call(engine, tool, args) {
+        Ok(value) => value,
+        Err(error) if error.code == forma_engine::ErrorCode::ApprovalRequired => {
+            let token = error.details["plan"]["plan_token"]
+                .as_str()
+                .expect("plan token")
+                .to_owned();
+            ok(engine, "plan_commit", json!({ "plan_token": token }))
+        }
+        Err(error) => panic!("{tool} failed: {error:?}"),
+    }
+}
+
 /// Writes the image of `rows` into `dir`.
 fn sheet(dir: &Path, name: &str, rows: &[&str]) -> PathBuf {
     let scene = rows_scene(FONT, CAP_PX, rows).expect("scene");
@@ -249,4 +266,183 @@ fn lowercase_without_x_height_letters_is_never_guessed() {
     );
     // b keeps its drawn proportion: taller than the x-height.
     assert!(top(&glyph(&mut engine, &doc, "b")) > x_height + 100.0);
+}
+
+/// The glyphs a side of a kerning pair stands for: a glyph, or the members
+/// of a group (`@name` or the group's own name).
+fn kern_side(kerning: &Value, side: &str, name: &str) -> Vec<String> {
+    let groups = kerning["groups"].as_array().expect("groups");
+    let bare = name.trim_start_matches('@');
+    groups
+        .iter()
+        .find(|g| {
+            g["side"].as_str() == Some(side)
+                && g["name"].as_str().map(|n| n.trim_start_matches('@')) == Some(bare)
+        })
+        .map_or_else(
+            || vec![name.to_owned()],
+            |g| {
+                g["members"]
+                    .as_array()
+                    .expect("members")
+                    .iter()
+                    .map(|m| m.as_str().expect("member").to_owned())
+                    .collect()
+            },
+        )
+}
+
+/// Every (left, right) glyph pair the kerning of the document gives a value,
+/// read from the full report `kerning_get` writes (its answer lists only the
+/// first pairs).
+fn kerned_pairs(engine: &mut Engine, doc: &str) -> Vec<(String, String)> {
+    let answer = ok(engine, "kerning_get", json!({ "doc": doc }));
+    let report = std::fs::read_to_string(answer["report_path"].as_str().expect("report"))
+        .expect("read the kerning report");
+    let kerning = serde_json::from_str::<Value>(&report).expect("report json")["body"].clone();
+    let mut out = Vec::new();
+    for pair in kerning["pairs"].as_array().expect("pairs") {
+        if pair["value"].as_f64() == Some(0.0) {
+            continue;
+        }
+        let lefts = kern_side(&kerning, "first", pair["first"].as_str().expect("first"));
+        let rights = kern_side(&kerning, "second", pair["second"].as_str().expect("second"));
+        for l in &lefts {
+            for r in &rights {
+                out.push((l.clone(), r.clone()));
+            }
+        }
+    }
+    out
+}
+
+/// The horizontal extent of a glyph's outline, from its nodes.
+fn x_extent(glyph: &Value) -> (f64, f64) {
+    glyph["paths"]
+        .as_array()
+        .expect("paths")
+        .iter()
+        .flat_map(|p| p["nodes"].as_array().expect("nodes").iter())
+        .map(|n| n["x"].as_f64().expect("x"))
+        .fold((f64::MAX, f64::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)))
+}
+
+fn stage<'a>(out: &'a Value, name: &str) -> &'a Value {
+    out["stages"]
+        .as_array()
+        .expect("stages")
+        .iter()
+        .find(|s| s["name"] == json!(name))
+        .unwrap_or_else(|| panic!("no stage {name}: {out}"))
+}
+
+#[test]
+fn lowercase_listed_first_replace_a_unicase_font() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let capitals = sheet(dir.path(), "capitals", &CAPITALS);
+    let mut engine = engine(dir.path());
+    let doc = new_doc(&mut engine);
+    ok(
+        &mut engine,
+        "font_from_image",
+        json!({ "doc": doc, "base_rev": 0, "path": capitals, "layout": CAPITALS }),
+    );
+    // The lowercase rows come before the capitals, which A (holding U+0061
+    // as a unicase capital) is traced again in.
+    let mut rows: Vec<&str> = LOWERCASE.to_vec();
+    rows.extend(CAPITALS);
+    let both = sheet(dir.path(), "both", &rows);
+    let base = rev(&mut engine, &doc);
+    approved(
+        &mut engine,
+        "font_from_image",
+        json!({ "doc": doc, "base_rev": base, "path": both, "layout": rows }),
+    );
+    assert_eq!(glyph(&mut engine, &doc, "A")["unicodes"], json!([0x41]));
+    assert_eq!(glyph(&mut engine, &doc, "a")["unicodes"], json!([0x61]));
+}
+
+/// A full sheet of capitals and lowercase in EB Garamond, then traced again
+/// over a Patrick Hand one.
+#[test]
+fn full_sheets_are_kerned_and_retracing_i_derives_dotlessi_again() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut rows: Vec<&str> = CAPITALS.to_vec();
+    rows.extend(LOWERCASE);
+    let garamond = {
+        let scene = rows_scene("eb-garamond", CAP_PX, &rows).expect("scene");
+        let (bytes, extension, _) = finish(scene, Degradation::None).expect("render");
+        let path = dir.path().join(format!("garamond.{extension}"));
+        std::fs::write(&path, bytes).expect("write");
+        path
+    };
+    let hand = sheet(dir.path(), "hand", &rows);
+    let mut engine = engine(dir.path());
+    let doc = new_doc(&mut engine);
+    let first = ok(
+        &mut engine,
+        "font_from_image",
+        json!({ "doc": doc, "base_rev": 0, "path": garamond, "layout": rows }),
+    );
+    // A full sheet is kerned on the first run.
+    assert_eq!(stage(&first, "kern")["status"], json!("ok"), "{first}");
+    let before = kerned_pairs(&mut engine, &doc);
+    assert!(
+        before.iter().any(|(l, r)| l == "T" && r == "o"),
+        "To is kerned"
+    );
+    let base = rev(&mut engine, &doc);
+    let again = approved(
+        &mut engine,
+        "font_from_image",
+        json!({ "doc": doc, "base_rev": base, "path": hand, "layout": rows }),
+    );
+    // ... and on a retrace its kerning is made again, never only wiped.
+    assert_eq!(stage(&again, "kern")["status"], json!("ok"), "{again}");
+    assert!(!kerned_pairs(&mut engine, &doc).is_empty(), "kerning kept");
+    // dotlessi follows the new i: the same stem.
+    let (i0, i1) = x_extent(&glyph(&mut engine, &doc, "i"));
+    let (d0, d1) = x_extent(&glyph(&mut engine, &doc, "dotlessi"));
+    assert!(
+        (i0 - d0).abs() <= 10.0 && (i1 - d1).abs() <= 10.0,
+        "i {i0}..{i1}, dotlessi {d0}..{d1}"
+    );
+}
+
+#[test]
+fn added_lowercase_kern_against_the_capitals() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let capitals = sheet(dir.path(), "capitals", &CAPITALS);
+    let lowercase = sheet(dir.path(), "lowercase", &LOWERCASE);
+    let mut engine = engine(dir.path());
+    let doc = new_doc(&mut engine);
+    ok(
+        &mut engine,
+        "font_from_image",
+        json!({ "doc": doc, "base_rev": 0, "path": capitals, "layout": CAPITALS }),
+    );
+    let before = kerned_pairs(&mut engine, &doc);
+    let base = rev(&mut engine, &doc);
+    ok(
+        &mut engine,
+        "font_from_image",
+        json!({ "doc": doc, "base_rev": base, "path": lowercase, "layout": LOWERCASE,
+                "mode": "add" }),
+    );
+    let after = kerned_pairs(&mut engine, &doc);
+    // The pairs of a capital then a new lowercase (To, Va, Ty...) are kerned.
+    let mixed: Vec<_> = after
+        .iter()
+        .filter(|(l, r)| {
+            CAPITALS.iter().any(|row| row.contains(l.as_str()))
+                && LOWERCASE.iter().any(|row| row.contains(r.as_str()))
+                && l.len() == 1
+                && r.len() == 1
+        })
+        .collect();
+    assert!(!mixed.is_empty(), "no capital-lowercase pair is kerned");
+    // The pairs among the capitals stay as they were.
+    for pair in &before {
+        assert!(after.contains(pair), "{pair:?} was lost");
+    }
 }
