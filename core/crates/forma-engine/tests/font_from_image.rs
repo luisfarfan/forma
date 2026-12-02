@@ -586,6 +586,18 @@ fn the_page_of_the_result_is_written_even_while_glyphs_wait_for_review() {
         html.contains("class=\"g pending\""),
         "synthesized glyphs are marked"
     );
+    // The line test: the same text at phone sizes, each line box outlined
+    // over the guides of the font's own metrics.
+    assert!(html.contains("Prueba de línea"), "the line test section");
+    for size in [12, 16, 24, 48] {
+        assert!(
+            html.contains(&format!("class=\"lt\" style=\"font-size:{size}px\"")),
+            "a {size} px sample"
+        );
+    }
+    assert!(html.contains("line-height:normal"), "the font's own line");
+    assert!(html.contains("murciélago"), "a Spanish pangram");
+    assert!(html.contains("quick brown fox"), "an English pangram");
     // The folders of the files stay out of the page.
     let folder = dir.path().to_string_lossy().into_owned();
     assert!(!html.contains(&folder), "no folder in the page");

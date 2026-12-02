@@ -116,6 +116,13 @@ h2 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -.01em; }
 .paper { min-height: 220px; padding: 22px 22px 26px; border-radius: 10px; background: repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--lh) - 1px), var(--rule) calc(var(--lh) - 1px), var(--rule) var(--lh)); background-color: var(--paper); outline: none; font-size: var(--fs); line-height: var(--lh); color: var(--pen); overflow-wrap: anywhere; white-space: pre-wrap; }
 .paper:focus { box-shadow: 0 0 0 2px var(--accent) inset; }
 .hint { font-size: 13px; color: var(--muted); margin-top: 10px; }
+.lines { padding: 18px; overflow: hidden; }
+.lt { line-height:normal; margin: 0 0 18px; }
+.lt .px { display: block; font: 12px/1 var(--mono); color: var(--muted); margin-bottom: 4px; }
+.ln { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; outline: 1px solid color-mix(in srgb, var(--ink) 35%, transparent); outline-offset: -1px; margin-bottom: 1px;
+  background: linear-gradient(to bottom, transparent calc(var(--cap, -9%) - .5px), #1fb3d6 calc(var(--cap, -9%) - .5px), #1fb3d6 calc(var(--cap, -9%) + .5px), transparent calc(var(--cap, -9%) + .5px)),
+    linear-gradient(to bottom, transparent calc(var(--xh, -9%) - .5px), #1fb3d6 calc(var(--xh, -9%) - .5px), #1fb3d6 calc(var(--xh, -9%) + .5px), transparent calc(var(--xh, -9%) + .5px)),
+    linear-gradient(to bottom, transparent calc(var(--base, -9%) - .5px), #e0452f calc(var(--base, -9%) - .5px), #e0452f calc(var(--base, -9%) + .5px), transparent calc(var(--base, -9%) + .5px)); }
 .att { list-style: none; margin: 0; padding: 4px 18px; }
 .att li { padding: 12px 0; border-bottom: 1px dashed var(--rule); font-size: 14.5px; }
 .att li:last-child { border-bottom: 0; }

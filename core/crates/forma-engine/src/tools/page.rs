@@ -18,7 +18,7 @@ use std::io::Cursor;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use forma_model::{Font, Glyph, MasterId, Review, Source};
+use forma_model::{Font, Glyph, MasterId, Review, Source, VerticalMetrics};
 use image::RgbImage;
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
@@ -99,6 +99,9 @@ struct Words {
     s3_title: &'static str,
     s3_sub: &'static str,
     s3_hint: &'static str,
+    lt_title: &'static str,
+    lt_sub: &'static str,
+    lt_hint: &'static str,
     no_font: &'static str,
     size: &'static str,
     samples: [(&'static str, &'static str); 2],
@@ -151,6 +154,11 @@ const EN: Words = Words {
     s3_title: "Write with it",
     s3_sub: "The font, loaded in this page. Write anything on the sheet.",
     s3_hint: "Characters the font does not have yet show in the system font.",
+    lt_title: "Line test",
+    lt_sub: "The same text at the sizes of a phone, with the line the font asks for. Each \
+             line box is outlined: its top is the ascender, its bottom the descender.",
+    lt_hint: "Guides: cap height and x-height in blue, baseline in red. Open this page on an \
+              iPhone and an Android: the lines should not overlap or be cut.",
     no_font: "The font could not be compiled for this page: {e}",
     size: "Size",
     samples: [
@@ -207,6 +215,13 @@ const ES: Words = Words {
     s3_title: "Escribe con ella",
     s3_sub: "La fuente, cargada en esta página. Escribe lo que quieras en la hoja.",
     s3_hint: "Los caracteres que la fuente todavía no tiene se ven con la letra del sistema.",
+    lt_title: "Prueba de línea",
+    lt_sub: "El mismo texto a los tamaños de un teléfono, con la línea que pide la fuente. \
+             Cada caja de línea tiene su borde: arriba está el ascendente, abajo el \
+             descendente.",
+    lt_hint: "Guías: altura de mayúsculas y altura de x en azul, línea base en rojo. Abre \
+              esta página en un iPhone y en un Android: las líneas no deben pisarse ni \
+              cortarse.",
     no_font: "No se pudo compilar la fuente para esta página: {e}",
     size: "Tamaño",
     samples: [
@@ -704,6 +719,64 @@ fn tester(words: &Words, layout: &[String], number: usize) -> String {
     )
 }
 
+/// The sizes of the line test, in CSS pixels: body text on a phone up to a
+/// heading.
+const LINE_SIZES: [u32; 4] = [12, 16, 24, 48];
+
+/// The texts of the line test: a Spanish and an English pangram.
+const LINE_TEXTS: [&str; 2] = [
+    "El veloz murciélago hindú comía feliz cardillo y kiwi. ¿Qué? ¡Ñandú!",
+    "The quick brown fox jumps over the lazy dog. 0123456789",
+];
+
+/// Where a height of the font falls inside its line box (top 0 %, bottom
+/// 100 %), when the line has a height.
+fn guide(metrics: &VerticalMetrics, height: f64) -> Option<String> {
+    let line = metrics.ascender - metrics.descender;
+    (line > 0.0).then(|| format!("{:.2}%", (metrics.ascender - height) / line * 100.0))
+}
+
+/// The line test: the pangrams at each of [`LINE_SIZES`] with
+/// `line-height: normal`, each line box outlined over guides at the cap
+/// height, the x-height and the baseline of `master`.
+fn line_test(words: &Words, font: &Font, master: MasterId, number: usize) -> String {
+    let guides = font
+        .masters
+        .iter()
+        .find(|m| m.id == master)
+        .map(|m| {
+            [
+                ("--cap", m.metrics.cap_height),
+                ("--xh", m.metrics.x_height),
+                ("--base", 0.0),
+            ]
+            .iter()
+            .filter_map(|(name, height)| {
+                guide(&m.metrics, *height).map(|at| format!("{name}:{at};"))
+            })
+            .collect::<String>()
+        })
+        .unwrap_or_default();
+    let mut samples = String::new();
+    for size in LINE_SIZES {
+        samples.push_str(&format!(
+            "<div class=\"lt\" style=\"font-size:{size}px\"><span class=\"px\">{size} px</span>"
+        ));
+        for text in LINE_TEXTS {
+            samples.push_str(&format!("<div class=\"ln\">{}</div>", esc(text)));
+        }
+        samples.push_str("</div>");
+    }
+    format!(
+        "<section><div class=\"step-head\"><span class=\"num\">{number}</span><div>\
+         <h2>{}</h2><p class=\"sub\">{}</p></div></div><div class=\"card lines hand\" \
+         style=\"{guides}\">{samples}<div class=\"hint\">{}</div></div></section>",
+        esc(words.lt_title),
+        esc(words.lt_sub),
+        esc(words.lt_hint)
+    )
+}
+
 fn attention_section(items: &[AttentionItem], words: &Words, number: usize) -> String {
     const SHOWN: usize = 50;
     let mut list = String::new();
@@ -791,7 +864,9 @@ pub(crate) fn render(input: &PageInput<'_>) -> Result<String, ToolError> {
     let mut number = 3;
     let tester_html = match &font_note {
         None => {
-            let html = tester(words, input.layout, number);
+            let mut html = tester(words, input.layout, number);
+            number += 1;
+            html.push_str(&line_test(words, input.font, input.master, number));
             number += 1;
             html
         }
