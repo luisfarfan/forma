@@ -373,8 +373,16 @@ fn group_rows(pieces: &[Piece]) -> Vec<(u32, u32, Vec<Piece>)> {
     let mut sorted: Vec<Piece> = pieces.to_vec();
     sorted.sort_by_key(|p| (p.y0, p.x0, p.y1, p.x1));
     let mut rows: Vec<(u32, u32, Vec<Piece>)> = Vec::new();
+    // The rows a piece can still join, in the order they were found. The
+    // pieces come by their top, and a row that ends at or above a piece's top
+    // overlaps neither it nor any later piece (its bottom only grows when a
+    // piece joins it), so it leaves the search: without this, a column of
+    // tens of thousands of specks compares every piece with every row.
+    let mut open: Vec<usize> = Vec::new();
     for p in sorted {
-        let found = rows.iter().position(|(lo, hi, _)| {
+        open.retain(|&i| rows[i].1 > p.y0);
+        let found = open.iter().copied().find(|&i| {
+            let (lo, hi, _) = &rows[i];
             let ov = f64::from(p.y1.min(*hi)) - f64::from(p.y0.max(*lo));
             ov > 0.0 && ov * 2.0 >= p.h().min(f64::from(hi - lo))
         });
@@ -385,7 +393,10 @@ fn group_rows(pieces: &[Piece]) -> Vec<(u32, u32, Vec<Piece>)> {
                 r.1 = r.1.max(p.y1);
                 r.2.push(p);
             }
-            None => rows.push((p.y0, p.y1, vec![p])),
+            None => {
+                open.push(rows.len());
+                rows.push((p.y0, p.y1, vec![p]));
+            }
         }
     }
     rows.sort_by_key(|(lo, hi, _)| (*lo, *hi));
@@ -641,4 +652,101 @@ pub(crate) fn analyze_parts(image: &RgbImage, opts: &TraceOptions) -> Result<Par
         mask,
         upsample: u,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn piece(x0: u32, y0: u32, x1: u32, y1: u32) -> Piece {
+        Piece {
+            x0,
+            y0,
+            x1,
+            y1,
+            top: f64::from(y0),
+            bottom: f64::from(y1),
+            area: u64::from((x1 - x0) * (y1 - y0)),
+        }
+    }
+
+    /// The rows as boxes and members, comparable.
+    type Shape = Vec<(u32, u32, Vec<(u32, u32, u32, u32)>)>;
+
+    fn shape(rows: Vec<(u32, u32, Vec<Piece>)>) -> Shape {
+        rows.into_iter()
+            .map(|(lo, hi, m)| (lo, hi, m.iter().map(|p| (p.x0, p.y0, p.x1, p.y1)).collect()))
+            .collect()
+    }
+
+    /// `group_rows` as it was before rows left the search: every piece is
+    /// compared with every row found so far.
+    fn group_rows_scanning_all(pieces: &[Piece]) -> Vec<(u32, u32, Vec<Piece>)> {
+        let mut sorted: Vec<Piece> = pieces.to_vec();
+        sorted.sort_by_key(|p| (p.y0, p.x0, p.y1, p.x1));
+        let mut rows: Vec<(u32, u32, Vec<Piece>)> = Vec::new();
+        for p in sorted {
+            let found = rows.iter().position(|(lo, hi, _)| {
+                let ov = f64::from(p.y1.min(*hi)) - f64::from(p.y0.max(*lo));
+                ov > 0.0 && ov * 2.0 >= p.h().min(f64::from(hi - lo))
+            });
+            match found {
+                Some(i) => {
+                    let r = &mut rows[i];
+                    r.0 = r.0.min(p.y0);
+                    r.1 = r.1.max(p.y1);
+                    r.2.push(p);
+                }
+                None => rows.push((p.y0, p.y1, vec![p])),
+            }
+        }
+        rows.sort_by_key(|(lo, hi, _)| (*lo, *hi));
+        merge_minor_rows(rows)
+    }
+
+    #[test]
+    fn rows_leaving_the_search_change_no_grouping() {
+        // Deterministic pseudo-random pieces: tall and short, overlapping by
+        // more and by less than half, in bands and scattered.
+        let mut state = 0x2545_f491_4f6c_dd1d_u64;
+        let mut next = |n: u32| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % u64::from(n)) as u32
+        };
+        for case in 0..300 {
+            let count = 1 + next(120);
+            let span = 50 + next(2000);
+            let tall = 2 + next(150);
+            let pieces: Vec<Piece> = (0..count)
+                .map(|_| {
+                    let (x0, y0) = (next(3000), next(span));
+                    piece(x0, y0, x0 + 1 + next(80), y0 + 1 + next(tall))
+                })
+                .collect();
+            assert_eq!(
+                shape(group_rows(&pieces)),
+                shape(group_rows_scanning_all(&pieces)),
+                "case {case}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_column_of_rows_is_grouped_in_linear_time() {
+        // 80 000 pieces stacked in a column, each its own row: comparing every
+        // piece with every row would be 3.2 × 10⁹ comparisons.
+        let pieces: Vec<Piece> = (0..80_000)
+            .map(|i| piece(2, i * 7, 14, i * 7 + 3))
+            .collect();
+        let started = std::time::Instant::now();
+        let rows = group_rows(&pieces);
+        assert_eq!(rows.len(), 80_000);
+        assert!(
+            started.elapsed().as_millis() < 500,
+            "{:?}",
+            started.elapsed()
+        );
+    }
 }

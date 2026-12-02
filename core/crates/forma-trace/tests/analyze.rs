@@ -412,6 +412,28 @@ fn a_column_of_dust_is_analyzed_quickly() {
     assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
 }
 
+#[test]
+fn a_column_of_rows_is_grouped_quickly() {
+    // Found by the nightly fuzzer (image_decode, 2026-11-09 to 2026-11-27): a
+    // 16 × 64 011 JPEG of 95 995 pieces in 39 998 rows. Each piece looked for
+    // its row among all the rows found so far, which took over ten seconds
+    // under the sanitizers. Rows the scan has left behind are no longer
+    // searched.
+    let bytes = include_bytes!("fixtures/fuzz/row-column.jpg");
+    let image = decode(bytes).expect("decodes");
+    let started = std::time::Instant::now();
+    let result = analyze(&image, &TraceOptions::default());
+    assert!(
+        matches!(result, Err(TraceError::TooManyCandidates(_))),
+        "{result:?}"
+    );
+    assert!(
+        started.elapsed().as_millis() < 1000,
+        "{:?}",
+        started.elapsed()
+    );
+}
+
 /// Bars 30 px wide and `cap` tall, every 60 px from x = 40, standing on a
 /// baseline that drops `drop` px per bar.
 fn bars(img: &mut RgbImage, n: u32, top: u32, cap: u32, drop: u32) {
