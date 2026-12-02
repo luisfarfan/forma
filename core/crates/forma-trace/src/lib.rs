@@ -21,7 +21,7 @@ mod vectorize;
 
 pub use annotate::annotated_png;
 pub use candidates::{
-    Analysis, Candidate, Extractor, Fidelity, PxRect, Row, TraceOptions, analyze,
+    Analysis, Candidate, Extractor, Fidelity, PxRect, Row, TraceOptions, analyze, measure_line,
 };
 pub use decode::{MAX_IMAGE_BYTES, MAX_IMAGE_PIXELS, decode};
 pub use error::TraceError;
@@ -31,7 +31,10 @@ pub use mask::{InkCoverage, ink_coverage};
 pub use measure::{StyleMeasure, measure};
 pub use palette::PaletteEntry;
 pub use quality::{FeatureIssue, QualityReport, QualityThresholds, THRESHOLDS};
-pub use vectorize::{Placement, TracedGlyph, assess, assess_batch, trace, trace_groups};
+pub use vectorize::{
+    Placement, RowScale, TracedGlyph, assess, assess_batch, trace, trace_groups,
+    trace_groups_scaled,
+};
 
 /// The most candidates an analysis may report.
 pub const MAX_CANDIDATES: usize = 500;

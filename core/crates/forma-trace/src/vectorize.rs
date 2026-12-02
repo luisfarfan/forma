@@ -249,7 +249,59 @@ pub(crate) fn candidate_ink(
     index: usize,
     cap_height_units: f64,
 ) -> Result<CandidateInk, TraceError> {
-    group_ink(prepared, &[index], cap_height_units)
+    group_ink(prepared, &[index], &Scaling::Cap(cap_height_units))
+}
+
+/// How one row of the image maps to font units: in row `row`, the distance
+/// from `baseline_px` up to `line_px` (pixels, measured down from the top
+/// of the image) is `units` font units. A row of capitals is scaled by its
+/// cap line; a row of lowercase by its x-height line. `baseline_px` only
+/// sets the scale: glyphs still sit on their row's own (sloped) baseline.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct RowScale {
+    /// The row (an index of [`Analysis::rows`]).
+    pub row: usize,
+    /// The reference line, in pixels from the top.
+    pub line_px: f64,
+    /// The baseline, in pixels from the top.
+    pub baseline_px: f64,
+    /// What the distance between the two is in font units.
+    pub units: f64,
+}
+
+/// How the rows of an image are scaled to font units.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Scaling<'a> {
+    /// Every row by its cap height (see [`scale_height`]), which is this
+    /// many font units.
+    Cap(f64),
+    /// Each row by its own measured line.
+    Rows(&'a [RowScale]),
+}
+
+/// Font units per original pixel in `row`.
+fn units_per_px(analysis: &Analysis, row: &Row, scaling: &Scaling) -> Result<f64, TraceError> {
+    match scaling {
+        Scaling::Cap(units) => {
+            let row_height = scale_height(analysis, row);
+            if !(row_height.is_finite() && row_height > 0.0) {
+                return Err(TraceError::Vectorize(format!(
+                    "row {} has no cap height",
+                    row.index
+                )));
+            }
+            Ok(units / row_height)
+        }
+        Scaling::Rows(scales) => {
+            let scale = scales
+                .iter()
+                .find(|scale| scale.row == row.index)
+                .ok_or_else(|| {
+                    TraceError::InvalidArgument(format!("row {} has no scale", row.index))
+                })?;
+            Ok(scale.units / (scale.baseline_px - scale.line_px))
+        }
+    }
 }
 
 /// The ink of the candidates `indices` traced as one glyph: the pieces
@@ -258,7 +310,7 @@ pub(crate) fn candidate_ink(
 pub(crate) fn group_ink(
     prepared: &Prepared,
     indices: &[usize],
-    cap_height_units: f64,
+    scaling: &Scaling,
 ) -> Result<CandidateInk, TraceError> {
     let analysis = &prepared.analysis;
     let Some(&index) = indices.first() else {
@@ -283,7 +335,7 @@ pub(crate) fn group_ink(
         // union of their boxes stay out.
         let parts: Vec<CandidateInk> = indices
             .iter()
-            .map(|&i| group_ink(prepared, &[i], cap_height_units))
+            .map(|&i| group_ink(prepared, &[i], scaling))
             .collect::<Result<_, _>>()?;
         return Ok(join_inks(&parts));
     }
@@ -291,14 +343,7 @@ pub(crate) fn group_ink(
         .rows
         .get(candidate.row)
         .ok_or_else(|| TraceError::Vectorize(format!("candidate {index} has no row")))?;
-    let row_height = scale_height(analysis, row);
-    if !(row_height.is_finite() && row_height > 0.0) {
-        return Err(TraceError::Vectorize(format!(
-            "row {} has no cap height",
-            row.index
-        )));
-    }
-    let scale = cap_height_units / row_height;
+    let scale = units_per_px(analysis, row, scaling)?;
     let u = prepared.upsample as usize;
     let mask = &prepared.mask;
     let b = candidate.bbox;
@@ -688,6 +733,52 @@ pub fn trace_groups(
     units_per_em: u16,
 ) -> Result<Vec<TracedGlyph>, TraceError> {
     check_cap_height(cap_height_units)?;
+    trace_scaled(
+        image,
+        opts,
+        groups,
+        &Scaling::Cap(cap_height_units),
+        units_per_em,
+    )
+}
+
+/// [`trace_groups`] with each row scaled by its own measured line (see
+/// [`RowScale`]): a row of lowercase by its x-height, a row of capitals by
+/// its cap height.
+///
+/// # Errors
+///
+/// [`TraceError::InvalidArgument`] if a scale is not finite, its line is
+/// not above its baseline or its units are not positive, or a group's row
+/// has no scale; otherwise those of [`trace_groups`].
+pub fn trace_groups_scaled(
+    image: &RgbImage,
+    opts: &TraceOptions,
+    groups: &[Vec<usize>],
+    scales: &[RowScale],
+    units_per_em: u16,
+) -> Result<Vec<TracedGlyph>, TraceError> {
+    for scale in scales {
+        let height = scale.baseline_px - scale.line_px;
+        if !(height.is_finite() && height > 0.0 && scale.units.is_finite() && scale.units > 0.0) {
+            return Err(TraceError::InvalidArgument(format!(
+                "the scale of row {} needs a line above its baseline and positive units, got \
+                 line {} px, baseline {} px, {} units",
+                scale.row, scale.line_px, scale.baseline_px, scale.units
+            )));
+        }
+    }
+    trace_scaled(image, opts, groups, &Scaling::Rows(scales), units_per_em)
+}
+
+/// The body of [`trace_groups`] and [`trace_groups_scaled`].
+fn trace_scaled(
+    image: &RgbImage,
+    opts: &TraceOptions,
+    groups: &[Vec<usize>],
+    scaling: &Scaling,
+    units_per_em: u16,
+) -> Result<Vec<TracedGlyph>, TraceError> {
     if !(0.3..=0.7).contains(&opts.isoline) {
         return Err(TraceError::InvalidArgument(format!(
             "the isoline must be within 0.3 to 0.7, got {}",
@@ -703,7 +794,7 @@ pub fn trace_groups(
     let lsb = (SIDE_BEARING_EM * f64::from(units_per_em)).round();
     let mut out = Vec::with_capacity(groups.len());
     for group in groups {
-        let ink = group_ink(&prepared, group, cap_height_units)?;
+        let ink = group_ink(&prepared, group, scaling)?;
         let field = own_field(&prepared, &ink);
         let reference = isolines(&field, opts.isoline as f32);
         let stricter = isolines(&field, (opts.isoline + 0.15) as f32);
@@ -894,7 +985,7 @@ pub fn assess_batch(
             for &index in group {
                 check_index(&prepared.analysis, index)?;
             }
-            let ink = group_ink(&prepared, group, cap_height_units)?;
+            let ink = group_ink(&prepared, group, &Scaling::Cap(cap_height_units))?;
             let field = own_field(&prepared, &ink);
             let reference = isolines(&field, opts.isoline as f32);
             let hard = edge_softness(&field, opts.isoline as f32) < SOFT_EDGES;

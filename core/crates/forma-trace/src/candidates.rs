@@ -180,6 +180,25 @@ fn row_slope(pieces: &[Piece]) -> f64 {
     }
 }
 
+/// The typical top and bottom of the candidates `candidates` of
+/// `analysis`: the medians of their boxes' top edges and (exclusive) bottom
+/// edges, in pixels from the top. For a scale from letters of one height,
+/// such as the x-height letters of a row of lowercase (see
+/// [`crate::RowScale`]). `None` when none of the indices is a candidate.
+#[must_use]
+pub fn measure_line(analysis: &Analysis, candidates: &[usize]) -> Option<(f64, f64)> {
+    let boxes: Vec<PxRect> = candidates
+        .iter()
+        .filter_map(|&index| analysis.candidates.get(index).map(|c| c.bbox))
+        .collect();
+    if boxes.is_empty() {
+        return None;
+    }
+    let mut tops: Vec<f64> = boxes.iter().map(|b| f64::from(b.y0)).collect();
+    let mut bottoms: Vec<f64> = boxes.iter().map(|b| f64::from(b.y1)).collect();
+    Some((median(&mut tops), median(&mut bottoms)))
+}
+
 /// One shape found in the image, in original pixel coordinates.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Candidate {
