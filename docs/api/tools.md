@@ -6345,7 +6345,7 @@ Make the glyphs of a character set profile that `doc` lacks (figures, punctuatio
     },
     "profile": {
       "default": null,
-      "description": "The character set profile: `unicase-es` (the default).",
+      "description": "The character set profile: `unicase-es` (the default), `latin-es-en`\nor `latin-west` (these add `^ ` | ~ ª º °` and the latin marks).",
       "type": [
         "string",
         "null"

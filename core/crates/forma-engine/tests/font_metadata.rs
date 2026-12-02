@@ -329,3 +329,34 @@ fn vendor_id_follows_the_opentype_tag_rule() {
             .is_none_or(Value::is_null)
     );
 }
+
+#[test]
+fn glyph_synthesize_knows_the_latin_profiles() {
+    let mut engine = engine();
+    let doc = new_doc(&mut engine);
+    let unknown = err(
+        &mut engine,
+        "glyph_synthesize",
+        json!({ "doc": doc, "base_rev": 0, "profile": "klingon" }),
+    );
+    assert!(
+        unknown
+            .message
+            .contains("unicase-es, latin-es-en, latin-west"),
+        "{}",
+        unknown.message
+    );
+    for profile in ["latin-es-en", "latin-west"] {
+        // An empty font has no style to measure, but the profile is known.
+        let error = err(
+            &mut engine,
+            "glyph_synthesize",
+            json!({ "doc": doc, "base_rev": 0, "profile": profile }),
+        );
+        assert!(
+            !error.message.contains("unknown profile"),
+            "{profile}: {}",
+            error.message
+        );
+    }
+}

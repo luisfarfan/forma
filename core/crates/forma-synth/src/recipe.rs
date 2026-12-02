@@ -182,6 +182,41 @@ fn positive(v: f64) -> bool {
 /// The recipes of the `unicase-es` profile.
 pub const UNICASE_ES: &str = include_str!("../recipes/unicase-es.json");
 
+/// The recipes the `latin-es-en` and `latin-west` profiles add to
+/// [`UNICASE_ES`]: `^`, `` ` ``, `|`, `~`, `ª`, `º`, `°` and the marks for
+/// grave, circumflex, ring, caron and cedilla accents.
+pub const LATIN: &str = include_str!("../recipes/latin.json");
+
+/// The recipe book of a character-set profile: [`UNICASE_ES`] for
+/// `unicase-es`; it and [`LATIN`] for `latin-es-en` and `latin-west`;
+/// `None` for a profile without recipes.
+///
+/// # Errors
+///
+/// [`SynthError::Recipes`] if a recipe file is malformed or the two define
+/// the same glyph.
+pub fn book_for(profile: &str) -> Result<Option<RecipeBook>, SynthError> {
+    let mut book = match profile {
+        "unicase-es" | "latin-es-en" | "latin-west" => RecipeBook::parse(UNICASE_ES)?,
+        _ => return Ok(None),
+    };
+    if profile != "unicase-es" {
+        let latin = RecipeBook::parse(LATIN)?;
+        if let Some(twice) = latin
+            .glyphs
+            .iter()
+            .find(|recipe| book.glyphs.iter().any(|known| known.name == recipe.name))
+        {
+            return Err(SynthError::Recipes(format!(
+                "{} has two recipes",
+                twice.name
+            )));
+        }
+        book.glyphs.extend(latin.glyphs);
+    }
+    Ok(Some(book))
+}
+
 impl RecipeBook {
     /// Parses and checks a recipe file.
     ///

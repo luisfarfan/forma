@@ -1,0 +1,419 @@
+{
+  "version": 1,
+  "glyphs": [
+    {
+      "name": "gravecomb",
+      "unicodes": [],
+      "class": "mark",
+      "width": 0.22,
+      "height": 0.2,
+      "strategies": [
+        {
+          "id": "skeleton",
+          "strokes": [
+            {
+              "segs": [
+                {
+                  "line": [
+                    0.0,
+                    1.0
+                  ]
+                },
+                {
+                  "line": [
+                    1.0,
+                    0.0
+                  ]
+                }
+              ],
+              "w": 0.85
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "circumflexcomb",
+      "unicodes": [],
+      "class": "mark",
+      "width": 0.42,
+      "height": 0.22,
+      "strategies": [
+        {
+          "id": "skeleton",
+          "strokes": [
+            {
+              "segs": [
+                {
+                  "line": [
+                    0.0,
+                    0.0
+                  ]
+                },
+                {
+                  "line": [
+                    0.5,
+                    1.0
+                  ]
+                },
+                {
+                  "line": [
+                    1.0,
+                    0.0
+                  ]
+                }
+              ],
+              "w": 0.85
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "caroncomb",
+      "unicodes": [],
+      "class": "mark",
+      "width": 0.42,
+      "height": 0.22,
+      "strategies": [
+        {
+          "id": "skeleton",
+          "strokes": [
+            {
+              "segs": [
+                {
+                  "line": [
+                    0.0,
+                    1.0
+                  ]
+                },
+                {
+                  "line": [
+                    0.5,
+                    0.0
+                  ]
+                },
+                {
+                  "line": [
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              "w": 0.85
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ringcomb",
+      "unicodes": [],
+      "class": "mark",
+      "width": 0.32,
+      "height": 0.3,
+      "strategies": [
+        {
+          "id": "skeleton",
+          "strokes": [
+            {
+              "segs": [
+                {
+                  "ellipse": [
+                    0.5,
+                    0.5,
+                    0.5,
+                    0.5
+                  ]
+                }
+              ],
+              "w": 0.6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cedillacomb",
+      "unicodes": [],
+      "class": "mark",
+      "needs_design": "the cedilla hangs below the letter, where a mark recipe cannot place it: draw it, or trace it from a drawing"
+    },
+    {
+      "name": "asciicircum",
+      "unicodes": [
+        "U+005E"
+      ],
+      "class": "punct",
+      "width": 0.5,
+      "strategies": [
+        {
+          "id": "skeleton",
+          "strokes": [
+            {
+              "segs": [
+                {
+                  "line": [
+                    0.0,
+                    0.55
+                  ]
+                },
+                {
+                  "line": [
+                    0.5,
+                    0.92
+                  ]
+                },
+                {
+                  "line": [
+                    1.0,
+                    0.55
+                  ]
+                }
+              ],
+              "w": 0.85
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "grave",
+      "unicodes": [
+        "U+0060"
+      ],
+      "class": "punct",
+      "width": 0.22,
+      "strategies": [
+        {
+          "id": "skeleton",
+          "strokes": [
+            {
+              "segs": [
+                {
+                  "line": [
+                    0.0,
+                    1.0
+                  ]
+                },
+                {
+                  "line": [
+                    1.0,
+                    0.8
+                  ]
+                }
+              ],
+              "w": 0.85
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "bar",
+      "unicodes": [
+        "U+007C"
+      ],
+      "class": "punct",
+      "width": 0.12,
+      "strategies": [
+        {
+          "id": "skeleton",
+          "strokes": [
+            {
+              "segs": [
+                {
+                  "line": [
+                    0.5,
+                    1.0
+                  ]
+                },
+                {
+                  "line": [
+                    0.5,
+                    -0.2
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "asciitilde",
+      "unicodes": [
+        "U+007E"
+      ],
+      "class": "punct",
+      "width": 0.5,
+      "strategies": [
+        {
+          "id": "skeleton",
+          "strokes": [
+            {
+              "segs": [
+                {
+                  "arc": [
+                    0.25,
+                    0.46,
+                    0.25,
+                    0.07,
+                    180.0,
+                    0.0
+                  ]
+                },
+                {
+                  "arc": [
+                    0.75,
+                    0.46,
+                    0.25,
+                    0.07,
+                    180.0,
+                    360.0
+                  ]
+                }
+              ],
+              "w": 0.8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ordfeminine",
+      "unicodes": [
+        "U+00AA"
+      ],
+      "class": "punct",
+      "width": 0.36,
+      "strategies": [
+        {
+          "id": "skeleton",
+          "strokes": [
+            {
+              "segs": [
+                {
+                  "ellipse": [
+                    0.42,
+                    0.66,
+                    0.38,
+                    0.17
+                  ]
+                }
+              ],
+              "w": 0.75
+            },
+            {
+              "segs": [
+                {
+                  "line": [
+                    0.85,
+                    0.86
+                  ]
+                },
+                {
+                  "line": [
+                    0.85,
+                    0.49
+                  ]
+                }
+              ],
+              "w": 0.75
+            },
+            {
+              "segs": [
+                {
+                  "line": [
+                    0.0,
+                    0.33
+                  ]
+                },
+                {
+                  "line": [
+                    1.0,
+                    0.33
+                  ]
+                }
+              ],
+              "w": 0.75
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ordmasculine",
+      "unicodes": [
+        "U+00BA"
+      ],
+      "class": "punct",
+      "width": 0.34,
+      "strategies": [
+        {
+          "id": "skeleton",
+          "strokes": [
+            {
+              "segs": [
+                {
+                  "ellipse": [
+                    0.5,
+                    0.66,
+                    0.48,
+                    0.17
+                  ]
+                }
+              ],
+              "w": 0.75
+            },
+            {
+              "segs": [
+                {
+                  "line": [
+                    0.0,
+                    0.33
+                  ]
+                },
+                {
+                  "line": [
+                    1.0,
+                    0.33
+                  ]
+                }
+              ],
+              "w": 0.75
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "degree",
+      "unicodes": [
+        "U+00B0"
+      ],
+      "class": "punct",
+      "width": 0.3,
+      "strategies": [
+        {
+          "id": "skeleton",
+          "strokes": [
+            {
+              "segs": [
+                {
+                  "ellipse": [
+                    0.5,
+                    0.85,
+                    0.5,
+                    0.15
+                  ]
+                }
+              ],
+              "w": 0.75
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

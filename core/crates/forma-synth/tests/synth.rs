@@ -534,3 +534,94 @@ fn single_bad_component_rejects() {
     };
     assert!(!merged.accepts(MIN_STYLE_SCORE));
 }
+
+/// The names the `latin` recipes add.
+const LATIN_NAMES: [&str; 12] = [
+    "asciicircum",
+    "grave",
+    "bar",
+    "asciitilde",
+    "ordfeminine",
+    "ordmasculine",
+    "degree",
+    "gravecomb",
+    "circumflexcomb",
+    "ringcomb",
+    "cedillacomb",
+    "caroncomb",
+];
+
+#[test]
+fn latin_book_parses_and_extends_unicase() {
+    let unicase = forma_synth::book_for("unicase-es")
+        .unwrap_or_else(|e| panic!("{e}"))
+        .unwrap_or_else(|| panic!("unicase-es has a book"));
+    assert_eq!(unicase.glyphs.len(), 55);
+    for profile in ["latin-es-en", "latin-west"] {
+        let book = forma_synth::book_for(profile)
+            .unwrap_or_else(|e| panic!("{e}"))
+            .unwrap_or_else(|| panic!("{profile} has a book"));
+        assert_eq!(book.glyphs.len(), 55 + 12, "{profile}");
+        let mut names = all_names(&book);
+        for name in LATIN_NAMES {
+            assert!(names.contains(&name.to_owned()), "{profile}: {name}");
+        }
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), 67, "{profile}: no duplicate names");
+    }
+    assert!(
+        forma_synth::book_for("klingon")
+            .unwrap_or_else(|e| panic!("{e}"))
+            .is_none()
+    );
+}
+
+#[test]
+fn synthesized_signs_pass_the_selftest() {
+    let font = monoline();
+    let master = font.default_master().id;
+    let kit = StyleKit::extract(&font, master, None).unwrap_or_else(|e| panic!("{e}"));
+    let book = forma_synth::book_for("latin-es-en")
+        .unwrap_or_else(|e| panic!("{e}"))
+        .unwrap_or_else(|| panic!("book"));
+    let wanted: Vec<String> = LATIN_NAMES.iter().map(|n| (*n).to_owned()).collect();
+    let out =
+        synthesize(&font, &kit, &book, &wanted, MIN_STYLE_SCORE).unwrap_or_else(|e| panic!("{e}"));
+    let mut made = BTreeMap::new();
+    let mut refused = Vec::new();
+    for o in &out {
+        match o {
+            Outcome::Made(m) => {
+                made.insert(m.name.clone(), m);
+            }
+            Outcome::NeedsDesign { name, reason, .. } => refused.push(format!("{name}: {reason}")),
+            _ => {}
+        }
+    }
+    for name in LATIN_NAMES.iter().filter(|n| **n != "cedillacomb") {
+        assert!(
+            made.contains_key(*name),
+            "{name} not made; refused: {refused:#?}"
+        );
+        let m = made[*name];
+        assert!(m.score.accepts(MIN_STYLE_SCORE), "{name}: {:?}", m.score);
+    }
+    // The cedilla hangs below the letter, where a mark recipe cannot go.
+    assert!(
+        refused.iter().any(|r| r.starts_with("cedillacomb:")),
+        "{refused:?}"
+    );
+    // Marks sit above the cap height, centred; the signs are where they
+    // belong on the line.
+    for mark in ["gravecomb", "circumflexcomb", "ringcomb", "caroncomb"] {
+        let b = bbox(&made[mark].paths).unwrap_or_else(|| panic!("{mark}"));
+        assert!(b.y0 > 700.0 && (b.x0 + b.x1).abs() <= 2.0, "{mark}: {b:?}");
+    }
+    let bar = bbox(&made["bar"].paths).unwrap_or_else(|| panic!("bar"));
+    assert!(bar.y0 < -100.0 && bar.y1 > 650.0, "{bar:?}");
+    let degree = bbox(&made["degree"].paths).unwrap_or_else(|| panic!("degree"));
+    assert!(degree.y0 > 400.0, "{degree:?}");
+    let tilde = bbox(&made["asciitilde"].paths).unwrap_or_else(|| panic!("asciitilde"));
+    assert!(tilde.y0 > 200.0 && tilde.y1 < 500.0, "{tilde:?}");
+}

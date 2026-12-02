@@ -110,7 +110,8 @@ pub struct GlyphSynthesizeOpArgs {
     #[serde(default)]
     #[schemars(length(max = 500))]
     pub glyphs: Option<Vec<String>>,
-    /// The character set profile: `unicase-es` (the default).
+    /// The character set profile: `unicase-es` (the default), `latin-es-en`
+    /// or `latin-west` (these add `^ ` | ~ ª º °` and the latin marks).
     #[serde(default)]
     pub profile: Option<String>,
     /// The lowest style score a glyph is made at, from 0.75 to 1; 0.75 when
@@ -206,12 +207,14 @@ fn from_synth_error(error: SynthError) -> ToolError {
 
 /// The recipes of `profile`.
 pub(crate) fn recipe_book(profile: &str) -> Result<RecipeBook, ToolError> {
-    match profile {
-        "unicase-es" => RecipeBook::parse(forma_synth::UNICASE_ES).map_err(from_synth_error),
-        _ => Err(ToolError::invalid_argument(format!(
-            "unknown profile '{profile}'; the profiles are: unicase-es"
-        ))),
-    }
+    forma_synth::book_for(profile)
+        .map_err(from_synth_error)?
+        .ok_or_else(|| {
+            ToolError::invalid_argument(format!(
+                "unknown profile '{profile}'; the profiles are: {}",
+                forma_validate::charset::PROFILES.join(", ")
+            ))
+        })
 }
 
 /// The glyph that encodes `cp` in `font`, if any.
