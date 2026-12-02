@@ -291,6 +291,32 @@ fn font_info_is_written() {
 }
 
 #[test]
+fn win_metrics_fall_back_to_the_line_without_outlines() {
+    let mut font = Font::new("Empty", 1000);
+    font.masters[0].metrics.ascender = 812.4;
+    font.masters[0].metrics.descender = -190.2;
+    let (_tmp, dir) = destination();
+    export(&font, &dir);
+    let info = load(&dir).font_info;
+    assert_eq!(info.open_type_os2_win_ascent, Some(813));
+    assert_eq!(info.open_type_os2_win_descent, Some(191));
+    assert_eq!(info.open_type_hhea_ascender, Some(812));
+    assert_eq!(info.open_type_os2_typo_descender, Some(-190));
+}
+
+#[test]
+fn vendor_id_is_padded_to_four_characters() {
+    let mut font = sample_font();
+    font.info.vendor_id = Some("AB".into());
+    let (_tmp, dir) = destination();
+    export(&font, &dir);
+    assert_eq!(
+        load(&dir).font_info.open_type_os2_vendor_id.as_deref(),
+        Some("AB  ")
+    );
+}
+
+#[test]
 fn absent_copyright_and_designer_are_not_written() {
     let mut font = sample_font();
     font.info.copyright = None;

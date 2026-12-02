@@ -11,12 +11,12 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
-use forma_geometry::{flatten_layer, transform_paths};
+use forma_geometry::{flatten_layer, layer_bbox, transform_paths};
 use forma_model::{
     Font, Glyph, GlyphId, KernRef, KernSide, Layer, Master, MasterId, Node, NodeKind,
     Path as Contour, Transform,
 };
-use norad::fontinfo::NonNegativeIntegerOrFloat;
+use norad::fontinfo::{GaspBehavior, GaspRangeRecord, NonNegativeIntegerOrFloat};
 use norad::{AffineTransform, Codepoints, Component, ContourPoint, Name, PointType};
 use thiserror::Error;
 use uuid::Uuid;
@@ -123,7 +123,6 @@ fn build_ufo(font: &Font, master_id: MasterId) -> Result<norad::Font, InteropErr
         .ok_or(InteropError::UnknownMaster(master_id))?;
 
     let mut ufo = norad::Font::new();
-    ufo.font_info = font_info(font, master);
 
     let mut glyph_order = Vec::new();
     for glyph in exported_glyphs(font) {
@@ -146,6 +145,8 @@ fn build_ufo(font: &Font, master_id: MasterId) -> Result<norad::Font, InteropErr
     ufo.lib
         .insert(GLYPH_ORDER_KEY.to_owned(), glyph_order.into());
     write_kerning(font, master_id, &mut ufo)?;
+    // Measured after the glyphs, whose loop reports a missing layer first.
+    ufo.font_info = font_info(font, master, exported_bounds(font, master_id)?);
     Ok(ufo)
 }
 
@@ -173,9 +174,62 @@ fn exported_glyphs(font: &Font) -> Vec<&Glyph> {
     glyphs
 }
 
-fn font_info(font: &Font, master: &Master) -> norad::FontInfo {
+/// The lowest and highest points (`yMin`, `yMax`) of the exported glyphs of
+/// `master`, with components expanded, or `None` if none has an outline.
+///
+/// # Errors
+///
+/// [`InteropError::Norad`] if a glyph's outline or components cannot be
+/// expanded.
+fn exported_bounds(font: &Font, master: MasterId) -> Result<Option<(f64, f64)>, InteropError> {
+    let mut bounds: Option<(f64, f64)> = None;
+    for glyph in exported_glyphs(font) {
+        let rect = layer_bbox(font, glyph.id, master)
+            .map_err(|error| InteropError::Norad(format!("glyph {:?}: {error}", glyph.name)))?;
+        if let Some(rect) = rect {
+            bounds = Some(match bounds {
+                Some((low, high)) => (low.min(rect.y0), high.max(rect.y1)),
+                None => (rect.y0, rect.y1),
+            });
+        }
+    }
+    Ok(bounds)
+}
+
+/// A UFO non-negative integer from a font unit value, rounded up so that
+/// nothing measured falls outside it.
+fn ceil_units(value: f64) -> u32 {
+    // Coordinates are bounded by the model (far below u32::MAX); the cast
+    // saturates anyway.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let units = value.max(0.0).ceil() as u32;
+    units
+}
+
+/// A UFO integer from a font unit value, rounded to the nearest.
+fn round_units(value: f64) -> i32 {
+    #[allow(clippy::cast_possible_truncation)]
+    let units = value.round() as i32;
+    units
+}
+
+/// The bits set in a 16-bit field, as the bit list the UFO uses.
+fn bit_list(value: u16) -> Vec<u8> {
+    (0..16).filter(|bit| value & (1 << bit) != 0).collect()
+}
+
+/// `OS/2.fsSelection` bit 7: line spacing uses the typographic metrics.
+const USE_TYPO_METRICS: u8 = 7;
+
+fn font_info(font: &Font, master: &Master, bounds: Option<(f64, f64)>) -> norad::FontInfo {
     let info = &font.info;
     let metrics = &master.metrics;
+    // The vertical metrics rule (ADR 0012): hhea = typo = the master's line,
+    // no line gap, USE_TYPO_METRICS on, and win measured from the real
+    // outlines so that Windows clips nothing.
+    let (win_low, win_high) = bounds.unwrap_or((metrics.descender, metrics.ascender));
+    let ascender = round_units(metrics.ascender);
+    let descender = round_units(metrics.descender);
     // norad writes a whole number as a plist integer and anything else as a
     // real, which is what the UFO number types call for.
     norad::FontInfo {
@@ -191,7 +245,41 @@ fn font_info(font: &Font, master: &Master) -> norad::FontInfo {
         version_major: Some(i32::from(info.version_major)),
         version_minor: Some(u32::from(info.version_minor)),
         copyright: info.copyright.clone(),
+        trademark: info.trademark.clone(),
         open_type_name_designer: info.designer.clone(),
+        open_type_name_designer_url: info.designer_url.clone(),
+        open_type_name_manufacturer: info.manufacturer.clone(),
+        open_type_name_manufacturer_url: info.manufacturer_url.clone(),
+        open_type_name_license: info.license.clone(),
+        open_type_name_license_url: info.license_url.clone(),
+        open_type_name_description: info.description.clone(),
+        open_type_name_sample_text: info.sample_text.clone(),
+        open_type_name_version: Some(format!(
+            "Version {}.{:03}",
+            info.version_major, info.version_minor
+        )),
+        open_type_hhea_ascender: Some(ascender),
+        open_type_hhea_descender: Some(descender),
+        open_type_hhea_line_gap: Some(0),
+        open_type_os2_typo_ascender: Some(ascender),
+        open_type_os2_typo_descender: Some(descender),
+        open_type_os2_typo_line_gap: Some(0),
+        open_type_os2_selection: Some(vec![USE_TYPO_METRICS]),
+        open_type_os2_win_ascent: Some(ceil_units(win_high)),
+        open_type_os2_win_descent: Some(ceil_units(-win_low)),
+        open_type_os2_type: Some(bit_list(info.embedding.fs_type())),
+        open_type_os2_vendor_id: info.vendor_id.as_ref().map(|id| format!("{id:<4}")),
+        // An unhinted font: smooth at every size, as `gftools
+        // fix-nonhinting` writes it (rangeMaxPPEM 0xFFFF, all four flags).
+        open_type_gasp_range_records: Some(vec![GaspRangeRecord {
+            range_max_ppem: 0xFFFF,
+            range_gasp_behavior: vec![
+                GaspBehavior::Gridfit,
+                GaspBehavior::DoGray,
+                GaspBehavior::SymmetricGridfit,
+                GaspBehavior::SymmetricSmoothing,
+            ],
+        }]),
         ..norad::FontInfo::default()
     }
 }
