@@ -18,14 +18,16 @@ use crate::canonical::{canonical_string, try_to_canonical_json};
 
 /// The format version this build writes. Version 2 adds component lists in
 /// glyph layers and the kerning of the font document; version 3 adds the
-/// provenance of glyphs. All are optional fields, so a version 1 or 2
-/// document is also a valid version 3 document.
-pub const FORMAT_VERSION: u32 = 3;
+/// provenance of glyphs; version 4 adds the license metadata and embedding
+/// permissions of the font info and the source label of a provenance. All
+/// are optional fields, so a document of an earlier version is also a valid
+/// version 4 document.
+pub const FORMAT_VERSION: u32 = 4;
 
 /// The format versions this build reads. Saving always writes
 /// [`FORMAT_VERSION`], which loses nothing: a migrated document means the
 /// same font.
-pub const READABLE_VERSIONS: [u32; 3] = [1, 2, 3];
+pub const READABLE_VERSIONS: [u32; 4] = [1, 2, 3, 4];
 
 /// Checks that `version` is one this build can read.
 pub(crate) fn ensure_readable(version: u32) -> Result<(), StoreError> {
@@ -42,10 +44,12 @@ pub(crate) fn ensure_readable(version: u32) -> Result<(), StoreError> {
 
 /// Brings a font document written by format `version` to the current format.
 ///
-/// Pure: no I/O, and the same input gives the same output. From 1 to 2 and
-/// from 2 to 3 there is nothing to change, because the fields those versions
-/// add (`kerning`; glyph `provenance`) default to empty when absent; the
-/// function is the place where later versions add their steps.
+/// Pure: no I/O, and the same input gives the same output. From 1 to 2, 2
+/// to 3 and 3 to 4 there is nothing to change, because the fields those
+/// versions add (`kerning`; glyph `provenance`; the font info's license
+/// metadata and `embedding`, a provenance's `source_label`) default to empty
+/// (or installable) when absent; the function is the place where later
+/// versions add their steps.
 ///
 /// # Errors
 ///

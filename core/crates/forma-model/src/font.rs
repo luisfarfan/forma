@@ -254,6 +254,73 @@ pub struct FontInfo {
     pub copyright: Option<String>,
     /// Designer name.
     pub designer: Option<String>,
+    /// The license notice (`name` ID 13). Text, never instructions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license: Option<String>,
+    /// Where the license is published (`name` ID 14).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license_url: Option<String>,
+    /// The four-character vendor identifier (`OS/2.achVendID`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vendor_id: Option<String>,
+    /// Manufacturer name (`name` ID 8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manufacturer: Option<String>,
+    /// Manufacturer URL (`name` ID 11).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manufacturer_url: Option<String>,
+    /// Designer URL (`name` ID 12).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub designer_url: Option<String>,
+    /// Description (`name` ID 10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Trademark notice (`name` ID 7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trademark: Option<String>,
+    /// Sample text (`name` ID 19).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample_text: Option<String>,
+    /// What the license lets others do with the font file when they embed
+    /// it (`OS/2.fsType`); installable when absent.
+    #[serde(default, skip_serializing_if = "Embedding::is_installable")]
+    pub embedding: Embedding,
+}
+
+/// Embedding permissions of the font file (`OS/2.fsType`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Embedding {
+    /// Installable embedding (`fsType` 0): no restriction, the right value
+    /// for fonts of one's own or under the SIL Open Font License.
+    #[default]
+    Installable,
+    /// Editable embedding (`fsType` 8).
+    Editable,
+    /// Preview and print embedding (`fsType` 4).
+    PreviewPrint,
+    /// Restricted license embedding (`fsType` 2).
+    Restricted,
+}
+
+impl Embedding {
+    /// The `OS/2.fsType` value.
+    #[must_use]
+    pub fn fs_type(self) -> u16 {
+        match self {
+            Embedding::Installable => 0,
+            Embedding::Editable => 8,
+            Embedding::PreviewPrint => 4,
+            Embedding::Restricted => 2,
+        }
+    }
+
+    // `&self` is what `skip_serializing_if` passes.
+    #[allow(clippy::trivially_copy_pass_by_ref)]
+    fn is_installable(&self) -> bool {
+        *self == Embedding::Installable
+    }
 }
 
 /// Vertical metrics of a master, in font units.
@@ -333,6 +400,16 @@ impl Font {
                 version_minor: 0,
                 copyright: None,
                 designer: None,
+                license: None,
+                license_url: None,
+                vendor_id: None,
+                manufacturer: None,
+                manufacturer_url: None,
+                designer_url: None,
+                description: None,
+                trademark: None,
+                sample_text: None,
+                embedding: Embedding::Installable,
             },
             units_per_em,
             masters: vec![Master {

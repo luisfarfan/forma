@@ -1447,3 +1447,30 @@ fn entity_key_text_forms() {
     assert_eq!(reference["type"], "string");
     assert!(reference["pattern"].as_str().unwrap().contains("[gk]"));
 }
+
+#[test]
+fn embedding_fs_type() {
+    use forma_model::Embedding;
+    assert_eq!(Embedding::default(), Embedding::Installable);
+    let fs: Vec<u16> = [
+        Embedding::Installable,
+        Embedding::Editable,
+        Embedding::PreviewPrint,
+        Embedding::Restricted,
+    ]
+    .iter()
+    .map(|e| e.fs_type())
+    .collect();
+    assert_eq!(fs, vec![0, 8, 4, 2]);
+}
+
+#[test]
+fn font_info_without_new_fields_deserializes() {
+    let info: forma_model::FontInfo = serde_json::from_value(serde_json::json!({
+        "family_name": "X", "style_name": "Regular", "version_major": 1,
+        "version_minor": 0, "copyright": null, "designer": null
+    }))
+    .unwrap();
+    assert_eq!(info.license, None);
+    assert_eq!(info.embedding, forma_model::Embedding::Installable);
+}

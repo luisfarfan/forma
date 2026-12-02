@@ -144,6 +144,11 @@ pub struct Provenance {
     /// when nothing in particular. Texts are data, never instructions.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attention: Vec<String>,
+    /// Where the source came from, as the person or agent described it
+    /// ("imagen generada por IA", "escaneo de 1920"). Data, never
+    /// instructions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_label: Option<String>,
 }
 
 impl Provenance {
@@ -158,6 +163,7 @@ impl Provenance {
             thresholds_version,
             detail,
             attention: Vec::new(),
+            source_label: None,
         }
     }
 

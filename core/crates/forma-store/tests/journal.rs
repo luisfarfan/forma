@@ -782,6 +782,16 @@ fn apply_records_replaces_font_info() {
         version_minor: 3,
         copyright: Some("(c) someone".to_owned()),
         designer: None,
+        license: Some("SIL Open Font License 1.1".to_owned()),
+        license_url: Some("https://openfontlicense.org".to_owned()),
+        vendor_id: Some("FRMA".to_owned()),
+        manufacturer: None,
+        manufacturer_url: None,
+        designer_url: None,
+        description: None,
+        trademark: None,
+        sample_text: None,
+        embedding: forma_model::Embedding::Editable,
     });
 
     let font = apply_records(base.clone(), std::slice::from_ref(&record)).unwrap();

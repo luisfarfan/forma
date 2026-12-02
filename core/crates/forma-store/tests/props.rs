@@ -5,9 +5,9 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use forma_model::{
-    Component, Font, FontId, FontInfo, Glyph, GlyphId, KernRef, KernSide, Kerning, KerningGroup,
-    KerningGroupId, Layer, Master, MasterId, Node, NodeKind, Path as Contour, PathId, Transform,
-    VerticalMetrics,
+    Component, Embedding, Font, FontId, FontInfo, Glyph, GlyphId, KernRef, KernSide, Kerning,
+    KerningGroup, KerningGroupId, Layer, Master, MasterId, Node, NodeKind, Path as Contour, PathId,
+    Transform, VerticalMetrics,
 };
 use forma_store::{load, pack, save, unpack};
 use proptest::collection::vec;
@@ -373,6 +373,23 @@ fn arb_font() -> impl Strategy<Value = Font> {
                         style_name,
                         version_major,
                         version_minor,
+                        license: copyright.as_ref().map(|c| format!("License: {c}")),
+                        license_url: designer
+                            .as_ref()
+                            .map(|d| format!("https://example.org/{}", d.len())),
+                        vendor_id: (version_minor % 2 == 0).then(|| "FRMA".to_owned()),
+                        manufacturer: designer.clone(),
+                        manufacturer_url: None,
+                        designer_url: None,
+                        description: copyright.clone(),
+                        trademark: None,
+                        sample_text: designer.clone(),
+                        embedding: match version_minor % 4 {
+                            0 => Embedding::Installable,
+                            1 => Embedding::Editable,
+                            2 => Embedding::PreviewPrint,
+                            _ => Embedding::Restricted,
+                        },
                         copyright,
                         designer,
                     },

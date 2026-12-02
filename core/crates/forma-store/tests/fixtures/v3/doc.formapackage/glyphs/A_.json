@@ -1,0 +1,71 @@
+{
+  "export": true,
+  "id": "00000000-0000-0000-0000-000000000100",
+  "layers": {
+    "00000000-0000-0000-0000-000000000010": {
+      "advance_width": 700.0,
+      "paths": [
+        {
+          "closed": true,
+          "id": 1,
+          "nodes": [
+            {
+              "kind": "line",
+              "smooth": false,
+              "x": 50.0,
+              "y": 0.0
+            },
+            {
+              "kind": "line",
+              "smooth": false,
+              "x": 650.0,
+              "y": 0.0
+            },
+            {
+              "kind": "line",
+              "smooth": false,
+              "x": 650.0,
+              "y": 600.0
+            },
+            {
+              "kind": "line",
+              "smooth": false,
+              "x": 50.0,
+              "y": 600.0
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "name": "A",
+  "provenance": {
+    "approved_geometry": "abababababababababababababababababababababababababababababababab",
+    "detail": {
+      "attempt": "subpixel",
+      "candidates": [
+        3,
+        4
+      ],
+      "hausdorff_p95_px": 0.4,
+      "image_sha256": "abababababababababababababababababababababababababababababababab",
+      "iou_mask": 0.991,
+      "isoline": 0.5,
+      "kind": "traced",
+      "px_rect": [
+        1.0,
+        2.0,
+        30.5,
+        40.0
+      ],
+      "topology_ok": true
+    },
+    "edited": false,
+    "review": "approved",
+    "source": "traced",
+    "thresholds_version": 1
+  },
+  "unicodes": [
+    65
+  ]
+}

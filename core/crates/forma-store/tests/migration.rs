@@ -126,6 +126,54 @@ fn generate_v2_fixtures() {
     forma_store::save(&font, &dir.join("doc.formapackage")).unwrap();
 }
 
+fn fixtures_v3() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/v3")
+}
+
+/// The v2 sample with a traced, approved glyph: what a version 3 document
+/// adds (provenance). Every id is fixed so that the fixtures are
+/// reproducible.
+fn sample_v3_font() -> Font {
+    use forma_model::{Provenance, ProvenanceDetail, Review, Source};
+    let mut font = sample_v2_font();
+    let mut glyphs = (*font.glyphs).clone();
+    let a = GlyphId(Uuid::from_u128(0x100));
+    let mut glyph = (*glyphs[&a]).clone();
+    let mut provenance = Provenance::pending(
+        Source::Traced,
+        1,
+        ProvenanceDetail::Traced {
+            image_sha256: "ab".repeat(32),
+            candidates: vec![3, 4],
+            px_rect: [1.0, 2.0, 30.5, 40.0],
+            iou_mask: 0.991,
+            hausdorff_p95_px: Some(0.4),
+            topology_ok: Some(true),
+            attempt: Some("subpixel".into()),
+            isoline: Some(0.5),
+        },
+    );
+    provenance.review = Review::Approved;
+    provenance.approved_geometry = Some("ab".repeat(32));
+    glyph.provenance = Some(provenance);
+    glyphs.insert(a, Arc::new(glyph));
+    font.glyphs = Arc::new(glyphs);
+    font
+}
+
+/// Writes the v3 fixtures. Run once, while the format was still version 3:
+/// `cargo test -p forma-store --test migration -- --ignored generate_v3_fixtures`.
+/// The output is versioned and must keep loading forever.
+#[test]
+#[ignore = "generates the committed v3 fixtures; only meaningful with FORMAT_VERSION 3"]
+fn generate_v3_fixtures() {
+    let dir = fixtures_v3();
+    std::fs::create_dir_all(&dir).unwrap();
+    let font = sample_v3_font();
+    forma_store::save(&font, &dir.join("doc.forma")).unwrap();
+    forma_store::save(&font, &dir.join("doc.formapackage")).unwrap();
+}
+
 fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap() {
@@ -204,7 +252,7 @@ fn sample_v2_font() -> Font {
 }
 
 #[test]
-fn v1_forma_loads_and_saves_as_v3() {
+fn v1_forma_loads_and_saves_as_v4() {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("doc.forma");
     std::fs::copy(fixtures_v1().join("doc.forma"), &path).unwrap();
@@ -213,8 +261,8 @@ fn v1_forma_loads_and_saves_as_v3() {
     let font = load(&path).unwrap();
     assert_eq!(font, sample_v1_font());
     save(&font, &path).unwrap();
-    assert_eq!(user_version(&path), 3);
-    assert_eq!(manifest_version(&path), 3);
+    assert_eq!(user_version(&path), 4);
+    assert_eq!(manifest_version(&path), 4);
     assert_eq!(load(&path).unwrap(), font);
     // The v1 original was kept, byte for byte.
     assert_eq!(
@@ -224,7 +272,7 @@ fn v1_forma_loads_and_saves_as_v3() {
 }
 
 #[test]
-fn v1_package_loads_and_saves_as_v3() {
+fn v1_package_loads_and_saves_as_v4() {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("doc.formapackage");
     copy_dir(&fixtures_v1().join("doc.formapackage"), &path);
@@ -234,7 +282,7 @@ fn v1_package_loads_and_saves_as_v3() {
     save(&font, &path).unwrap();
     let manifest: Value =
         serde_json::from_slice(&std::fs::read(path.join("manifest.json")).unwrap()).unwrap();
-    assert_eq!(manifest["format_version"], json!(3));
+    assert_eq!(manifest["format_version"], json!(4));
     assert_eq!(load(&path).unwrap(), font);
     assert!(
         forma_store::backup_path(&path, 1)
@@ -257,18 +305,18 @@ fn v1_package_loads_and_saves_as_v3() {
 }
 
 #[test]
-fn v4_is_rejected_with_unsupported_version() {
+fn v5_is_rejected_with_unsupported_version() {
     let dir = TempDir::new().unwrap();
 
     let forma = dir.path().join("doc.forma");
     save(&sample_v2_font(), &forma).unwrap();
     Connection::open(&forma)
         .unwrap()
-        .pragma_update(None, "user_version", 4)
+        .pragma_update(None, "user_version", 5)
         .unwrap();
     assert!(matches!(
         load(&forma),
-        Err(StoreError::UnsupportedVersion(4))
+        Err(StoreError::UnsupportedVersion(5))
     ));
 
     let package = dir.path().join("doc.formapackage");
@@ -276,18 +324,18 @@ fn v4_is_rejected_with_unsupported_version() {
     let manifest_path = package.join("manifest.json");
     let mut manifest: Value =
         serde_json::from_slice(&std::fs::read(&manifest_path).unwrap()).unwrap();
-    manifest["format_version"] = json!(4);
+    manifest["format_version"] = json!(5);
     std::fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
     assert!(matches!(
         load(&package),
-        Err(StoreError::UnsupportedVersion(4))
+        Err(StoreError::UnsupportedVersion(5))
     ));
 }
 
 #[test]
 fn versions_are_declared() {
-    assert_eq!(FORMAT_VERSION, 3);
-    assert_eq!(READABLE_VERSIONS, [1, 2, 3]);
+    assert_eq!(FORMAT_VERSION, 4);
+    assert_eq!(READABLE_VERSIONS, [1, 2, 3, 4]);
 }
 
 #[test]
@@ -304,8 +352,8 @@ fn migrate_documents_are_pure() {
             migrate_glyph_document(version, glyph_doc.clone()).unwrap()
         );
     }
-    // v3 -> v3 is the identity, and v1/v2 -> v3 change nothing.
-    for version in [1, 2, 3] {
+    // v4 -> v4 is the identity, and v1/v2/v3 -> v4 change nothing.
+    for version in [1, 2, 3, 4] {
         assert_eq!(
             migrate_font_document(version, font_doc.clone()).unwrap(),
             font_doc
@@ -332,8 +380,8 @@ fn migrate_documents_are_pure() {
         glyph_doc
     );
     assert!(matches!(
-        migrate_font_document(4, font_doc),
-        Err(StoreError::UnsupportedVersion(4))
+        migrate_font_document(5, font_doc),
+        Err(StoreError::UnsupportedVersion(5))
     ));
     assert!(matches!(
         migrate_glyph_document(0, glyph_doc),
@@ -432,7 +480,7 @@ fn generate_v2_fuzz_seeds() {
 }
 
 #[test]
-fn v2_forma_migrates_to_v3_with_a_single_backup() {
+fn v2_forma_migrates_to_v4_with_a_single_backup() {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("doc.forma");
     std::fs::copy(fixtures_v2().join("doc.forma"), &path).unwrap();
@@ -441,18 +489,18 @@ fn v2_forma_migrates_to_v3_with_a_single_backup() {
     assert_eq!(font, sample_v2_font());
     assert!(font.glyphs.values().all(|glyph| glyph.provenance.is_none()));
     save(&font, &path).unwrap();
-    assert_eq!(user_version(&path), 3);
+    assert_eq!(user_version(&path), 4);
     let backup = forma_store::backup_path(&path, 2);
     let original = std::fs::read(fixtures_v2().join("doc.forma")).unwrap();
     assert_eq!(std::fs::read(&backup).unwrap(), original);
-    // A second save (now over a v3 document) leaves the backup alone.
+    // A second save (now over a v4 document) leaves the backup alone.
     save(&font, &path).unwrap();
     assert_eq!(std::fs::read(&backup).unwrap(), original);
-    assert!(!forma_store::backup_path(&path, 3).exists());
+    assert!(!forma_store::backup_path(&path, 4).exists());
 }
 
 #[test]
-fn v2_package_migrates_to_v3_losing_nothing() {
+fn v2_package_migrates_to_v4_losing_nothing() {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("doc.formapackage");
     copy_dir(&fixtures_v2().join("doc.formapackage"), &path);
@@ -506,30 +554,7 @@ fn migration_is_deterministic() {
 
 #[test]
 fn provenance_roundtrips_both_formats() {
-    use forma_model::{Provenance, ProvenanceDetail, Review, Source};
-    let mut font = sample_v2_font();
-    let mut glyphs = (*font.glyphs).clone();
-    let a = GlyphId(Uuid::from_u128(0x100));
-    let mut glyph = (*glyphs[&a]).clone();
-    let mut provenance = Provenance::pending(
-        Source::Traced,
-        1,
-        ProvenanceDetail::Traced {
-            image_sha256: "ab".repeat(32),
-            candidates: vec![3, 4],
-            px_rect: [1.0, 2.0, 30.5, 40.0],
-            iou_mask: 0.991,
-            hausdorff_p95_px: Some(0.4),
-            topology_ok: Some(true),
-            attempt: Some("subpixel".into()),
-            isoline: Some(0.5),
-        },
-    );
-    provenance.review = Review::Approved;
-    provenance.approved_geometry = Some("ab".repeat(32));
-    glyph.provenance = Some(provenance);
-    glyphs.insert(a, Arc::new(glyph));
-    font.glyphs = Arc::new(glyphs);
+    let font = sample_v3_font();
     let dir = TempDir::new().unwrap();
     for name in ["doc.forma", "doc.formapackage"] {
         let path = dir.path().join(name);
@@ -595,4 +620,83 @@ fn backup_of_a_package_path_with_a_trailing_separator_is_a_sibling() {
             .is_file()
     );
     assert!(!path.join(".v2.bak").exists());
+}
+
+#[test]
+fn v3_forma_migrates_to_v4_with_defaults() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("doc.forma");
+    std::fs::copy(fixtures_v3().join("doc.forma"), &path).unwrap();
+    assert_eq!(user_version(&path), 3);
+    let font = load(&path).unwrap();
+    assert_eq!(font, sample_v3_font());
+    assert_eq!(font.info.license, None);
+    assert_eq!(font.info.vendor_id, None);
+    assert_eq!(font.info.embedding, forma_model::Embedding::Installable);
+    save(&font, &path).unwrap();
+    assert_eq!(user_version(&path), 4);
+    assert_eq!(manifest_version(&path), 4);
+    assert_eq!(load(&path).unwrap(), font);
+    assert_eq!(
+        std::fs::read(forma_store::backup_path(&path, 3)).unwrap(),
+        std::fs::read(fixtures_v3().join("doc.forma")).unwrap()
+    );
+}
+
+#[test]
+fn v3_package_migrates_to_v4_losing_nothing() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("doc.formapackage");
+    copy_dir(&fixtures_v3().join("doc.formapackage"), &path);
+    let font = load(&path).unwrap();
+    assert_eq!(font, sample_v3_font());
+    save(&font, &path).unwrap();
+    assert_eq!(load(&path).unwrap(), font);
+    for file in [
+        "font.json",
+        "glyphs/A_.json",
+        "glyphs/B_.json",
+        "glyphs/space.json",
+    ] {
+        assert_eq!(
+            std::fs::read(path.join(file)).unwrap(),
+            std::fs::read(fixtures_v3().join("doc.formapackage").join(file)).unwrap(),
+            "{file}"
+        );
+    }
+    assert!(
+        forma_store::backup_path(&path, 3)
+            .join("manifest.json")
+            .is_file()
+    );
+}
+
+#[test]
+fn v4_round_trips_new_info_fields() {
+    let mut font = sample_v3_font();
+    font.info.license =
+        Some("This Font Software is licensed under the SIL Open Font License, Version 1.1.".into());
+    font.info.license_url = Some("https://openfontlicense.org".into());
+    font.info.vendor_id = Some("FRMA".into());
+    font.info.manufacturer = Some("FORMA".into());
+    font.info.manufacturer_url = Some("https://github.com/luisfarfan/forma".into());
+    font.info.designer_url = Some("https://example.org/designer".into());
+    font.info.description = Some("A test font".into());
+    font.info.trademark = Some("No trademark".into());
+    font.info.sample_text = Some("Hola, ¿qué tal?".into());
+    font.info.embedding = forma_model::Embedding::PreviewPrint;
+    let mut glyphs = (*font.glyphs).clone();
+    let a = GlyphId(Uuid::from_u128(0x100));
+    let mut glyph = (*glyphs[&a]).clone();
+    if let Some(p) = glyph.provenance.as_mut() {
+        p.source_label = Some("imagen generada por IA".into());
+    }
+    glyphs.insert(a, Arc::new(glyph));
+    font.glyphs = Arc::new(glyphs);
+    let dir = TempDir::new().unwrap();
+    for name in ["doc.forma", "doc.formapackage"] {
+        let path = dir.path().join(name);
+        save(&font, &path).unwrap();
+        assert_eq!(load(&path).unwrap(), font, "{name}");
+    }
 }
