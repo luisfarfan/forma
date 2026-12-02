@@ -6,6 +6,9 @@ use std::sync::Arc;
 use forma_edit::Command;
 use forma_geometry::layer_bbox;
 use forma_model::{Actor, Font, MasterId, Rev};
+use forma_validate::app_checks::{
+    LINE_MAX, LINE_MIN, LINE_TARGET, is_letter_or_digit, reference_top,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -57,13 +60,6 @@ impl OpArgs for MetricsFitOpArgs {
     const DESCRIPTION: &'static str = "Arguments of `metrics_fit`: the document, the base revision and the master (the default master when omitted).";
 }
 
-/// The share of the em the line takes when the outlines ask for no more.
-const LINE_TARGET: f64 = 1.25;
-/// The smallest line, as a share of the em.
-const LINE_MIN: f64 = 1.20;
-/// Above this share of the em the line is loose.
-const LINE_MAX: f64 = 1.30;
-
 /// What `metrics_fit` measured and decided.
 #[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 pub struct FittedMetrics {
@@ -91,28 +87,6 @@ pub struct MetricsFitResult {
     /// The fitted values.
     #[serde(flatten)]
     pub fitted: FittedMetrics,
-}
-
-/// The top of the first of `names` that has an outline.
-fn top_of(font: &Font, master: MasterId, names: &[&str]) -> Result<Option<f64>, ToolError> {
-    for name in names {
-        if let Some(glyph) = font.glyph_by_name(name)
-            && let Some(rect) = layer_bbox(font, glyph.id, master)
-                .map_err(|error| ToolError::invalid_argument(error.to_string()))?
-        {
-            return Ok(Some(rect.y1));
-        }
-    }
-    Ok(None)
-}
-
-/// Whether the glyph stands for a letter or a digit (accented ones
-/// included): only those set the line; symbols such as `|` do not.
-fn is_letter_or_digit(unicodes: &[u32]) -> bool {
-    unicodes
-        .iter()
-        .filter_map(|&code| char::from_u32(code))
-        .any(char::is_alphanumeric)
 }
 
 /// Applies the vertical metrics rule to `master` of `font`. Pure.
@@ -149,8 +123,8 @@ pub(crate) fn fit_metrics(font: &Font, master: MasterId) -> Result<FittedMetrics
         ToolError::invalid_argument("no outlines to measure: draw or trace letters or digits first")
     })?;
 
-    let cap_height_measured = top_of(font, master, &["H", "I", "E"])?;
-    let x_height_measured = top_of(font, master, &["x", "z", "v"])?;
+    let cap_height_measured = reference_top(font, master, &["H", "I", "E"]).map(|(_, top)| top);
+    let x_height_measured = reference_top(font, master, &["x", "z", "v"]).map(|(_, top)| top);
     let cap = cap_height_measured.unwrap_or(declared_cap);
     let mut notes = Vec::new();
 

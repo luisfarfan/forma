@@ -13,6 +13,7 @@
 
 #![forbid(unsafe_code)]
 
+mod finish;
 mod preflight;
 mod ttf;
 mod woff2;

@@ -2,7 +2,9 @@
 
 use std::collections::BTreeSet;
 
-use forma_model::{Embedding, EntityKey, Font, MAX_UNITS_PER_EM, MIN_UNITS_PER_EM, MasterId};
+use forma_model::{
+    Embedding, EntityKey, Font, FontInfo, MAX_UNITS_PER_EM, MIN_UNITS_PER_EM, MasterId,
+};
 
 use super::{Touched, resolve_master};
 use crate::{EditError, MAX_INFO_TEXT_BYTES};
@@ -26,6 +28,62 @@ fn non_empty(what: &str, value: &str) -> Result<(), EditError> {
     } else {
         Ok(())
     }
+}
+
+/// The most bytes of UTF-8 the name table's texts may take together, with
+/// the family and style names counted four times (the compiler repeats them
+/// in name IDs 1 to 4 and 6). The table stores UTF-16 (at most two bytes per
+/// UTF-8 byte) behind 16-bit offsets, so it holds at most 64 KiB.
+pub const MAX_NAME_TEXT_BYTES: usize = 30_000;
+
+/// Refuses a text field longer than [`MAX_INFO_TEXT_BYTES`].
+fn check_length(what: &str, value: &str) -> Result<(), EditError> {
+    if value.len() > MAX_INFO_TEXT_BYTES {
+        return Err(EditError::LimitExceeded {
+            message: format!(
+                "{what} is {} bytes long; the limit is {MAX_INFO_TEXT_BYTES} bytes",
+                value.len()
+            ),
+            limit: MAX_INFO_TEXT_BYTES as u64,
+            actual: value.len() as u64,
+        });
+    }
+    Ok(())
+}
+
+/// Refuses font info whose texts would not fit the name table (see
+/// [`MAX_NAME_TEXT_BYTES`]).
+fn check_name_budget(info: &FontInfo) -> Result<(), EditError> {
+    let optional = [
+        &info.copyright,
+        &info.designer,
+        &info.designer_url,
+        &info.license,
+        &info.license_url,
+        &info.manufacturer,
+        &info.manufacturer_url,
+        &info.description,
+        &info.trademark,
+        &info.sample_text,
+    ];
+    let total = 4 * (info.family_name.len() + info.style_name.len())
+        + optional
+            .iter()
+            .filter_map(|text| text.as_deref())
+            .map(str::len)
+            .sum::<usize>();
+    if total > MAX_NAME_TEXT_BYTES {
+        return Err(EditError::LimitExceeded {
+            message: format!(
+                "the font's texts would take {total} bytes of the name table (family and style \
+                 count four times); the limit is {MAX_NAME_TEXT_BYTES}: shorten the license, \
+                 description or other texts"
+            ),
+            limit: MAX_NAME_TEXT_BYTES as u64,
+            actual: total as u64,
+        });
+    }
+    Ok(())
 }
 
 /// An optional text field: the empty string removes it.
@@ -54,6 +112,16 @@ pub(super) fn set_font_info(
     }
     if let Some(name) = update.style_name {
         non_empty("style_name", name)?;
+    }
+    for (what, value) in [
+        ("family_name", update.family_name),
+        ("style_name", update.style_name),
+        ("copyright", update.copyright),
+        ("designer", update.designer),
+    ] {
+        if let Some(value) = value {
+            check_length(what, value)?;
+        }
     }
     if let Some(units) = update.units_per_em
         && !(MIN_UNITS_PER_EM..=MAX_UNITS_PER_EM).contains(&units)
@@ -84,6 +152,7 @@ pub(super) fn set_font_info(
     if let Some(units) = update.units_per_em {
         font.units_per_em = units;
     }
+    check_name_budget(&font.info)?;
     Ok(BTreeSet::from([EntityKey::FontInfo]))
 }
 
@@ -117,15 +186,19 @@ impl MetadataUpdate<'_> {
     }
 }
 
-/// A vendor identifier: 1 to 4 printable ASCII characters (`OS/2.achVendID`
-/// pads it with spaces on export).
-fn check_vendor_id(value: &str) -> Result<(), EditError> {
-    let printable = value.bytes().all(|b| (0x20..=0x7E).contains(&b));
-    if printable && value.len() <= 4 {
-        Ok(())
+/// A vendor identifier as stored: trailing spaces dropped (`OS/2.achVendID`
+/// pads it with spaces on export), and only spaces meaning none (the empty
+/// string). What is left must be an OpenType tag: 1 to 4 printable ASCII
+/// characters, the first not a space and no space inside.
+fn normalize_vendor_id(value: &str) -> Result<&str, EditError> {
+    let trimmed = value.trim_end_matches(' ');
+    let printable = trimmed.bytes().all(|b| (0x21..=0x7E).contains(&b));
+    if trimmed.is_empty() || (printable && trimmed.len() <= 4) {
+        Ok(trimmed)
     } else {
         Err(EditError::InvalidArgument(format!(
-            "vendor_id {value:?} must be 1 to 4 printable ASCII characters"
+            "vendor_id {value:?} must be 1 to 4 printable ASCII characters, without spaces \
+             except at the end"
         )))
     }
 }
@@ -141,29 +214,17 @@ pub(super) fn set_font_metadata(
         ));
     }
     for (what, value) in texts {
-        let Some(value) = value else { continue };
-        if value.len() > MAX_INFO_TEXT_BYTES {
-            return Err(EditError::LimitExceeded {
-                message: format!(
-                    "{what} is {} bytes long; the limit is {MAX_INFO_TEXT_BYTES} bytes",
-                    value.len()
-                ),
-                limit: MAX_INFO_TEXT_BYTES as u64,
-                actual: value.len() as u64,
-            });
+        if let Some(value) = value {
+            check_length(what, value)?;
         }
     }
-    if let Some(vendor) = update.vendor_id
-        && !vendor.is_empty()
-    {
-        check_vendor_id(vendor)?;
-    }
+    let vendor_id = update.vendor_id.map(normalize_vendor_id).transpose()?;
 
     let info = &mut font.info;
     let slots: [(&mut Option<String>, Option<&str>); 9] = [
         (&mut info.license, update.license),
         (&mut info.license_url, update.license_url),
-        (&mut info.vendor_id, update.vendor_id),
+        (&mut info.vendor_id, vendor_id),
         (&mut info.manufacturer, update.manufacturer),
         (&mut info.manufacturer_url, update.manufacturer_url),
         (&mut info.designer_url, update.designer_url),
@@ -179,6 +240,7 @@ pub(super) fn set_font_metadata(
     if let Some(embedding) = update.embedding {
         info.embedding = embedding;
     }
+    check_name_budget(&font.info)?;
     Ok(BTreeSet::from([EntityKey::FontInfo]))
 }
 

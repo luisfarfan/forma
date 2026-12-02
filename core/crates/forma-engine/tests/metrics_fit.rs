@@ -170,3 +170,32 @@ fn no_outlines_is_invalid_argument() {
         error.message
     );
 }
+
+#[test]
+fn unexported_glyphs_do_not_set_the_line() {
+    let mut engine = Engine::new(EngineConfig::default());
+    let created = ok(
+        &mut engine,
+        "document_create",
+        json!({ "family_name": "Fit" }),
+    );
+    let doc = created["doc"].as_str().expect("doc").to_owned();
+    // A rejected, unexported H twice too tall, and no layer-less surprises:
+    // the line centers on I.
+    ok(
+        &mut engine,
+        "glyph_create",
+        json!({ "doc": doc, "base_rev": 0, "name": "H", "unicodes": [0x48], "export": false,
+                "advance_width": 600, "svg_path": rect(50.0, 0.0, 550.0, 1400.0) }),
+    );
+    let done = ok(
+        &mut engine,
+        "glyph_create",
+        json!({ "doc": doc, "base_rev": 1, "name": "I", "unicodes": [0x49],
+                "advance_width": 300, "svg_path": rect(50.0, 0.0, 250.0, 700.0) }),
+    );
+    let rev = done["rev"].as_u64().expect("rev");
+    let done = fit(&mut engine, &doc, rev);
+    assert_eq!(done["cap_height_measured"], json!(700.0));
+    assert_eq!(done["ascender"], json!(975.0));
+}

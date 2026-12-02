@@ -6,10 +6,13 @@ use forma_model::{Embedding, Font, Master, MasterId};
 
 use crate::{Finding, Severity};
 
+/// The line `metrics_fit` aims at when the outlines ask for no more, as a
+/// share of the em (capitals centered on it).
+pub const LINE_TARGET: f64 = 1.25;
 /// The smallest line, as a share of the em.
-const LINE_MIN: f64 = 1.20;
+pub const LINE_MIN: f64 = 1.20;
 /// The largest line, as a share of the em.
-const LINE_MAX: f64 = 1.30;
+pub const LINE_MAX: f64 = 1.30;
 /// How far a declared height may be from the measured one, as a share of
 /// the em.
 const HEIGHT_TOLERANCE: f64 = 0.02;
@@ -19,7 +22,8 @@ const SLACK: f64 = 0.5;
 /// Whether one of the code points is a letter or a digit (accented ones
 /// included): only those must fit the line; symbols such as `|` may pass
 /// it, since Windows clipping is measured on export.
-fn is_letter_or_digit(unicodes: &[u32]) -> bool {
+#[must_use]
+pub fn is_letter_or_digit(unicodes: &[u32]) -> bool {
     unicodes
         .iter()
         .filter_map(|&code| char::from_u32(code))
@@ -80,10 +84,16 @@ fn check_metadata(font: &Font, findings: &mut Vec<Finding>) {
     }
 }
 
-/// The top of the first of `names` that has an outline in `master`.
-fn top_of(font: &Font, master: MasterId, names: &[&str]) -> Option<(String, f64)> {
+/// The name and top of the first of `names` that is exported and has an
+/// outline in `master` (a glyph left out of the export, or one that cannot
+/// be measured, is skipped).
+#[must_use]
+pub fn reference_top(font: &Font, master: MasterId, names: &[&str]) -> Option<(String, f64)> {
     names.iter().find_map(|name| {
         let glyph = font.glyph_by_name(name)?;
+        if !glyph.is_exported() {
+            return None;
+        }
         let rect = layer_bbox(font, glyph.id, master).ok()??;
         Some(((*name).to_owned(), rect.y1))
     })
@@ -169,7 +179,7 @@ fn check_line(font: &Font, master: &Master, suffix: &str, findings: &mut Vec<Fin
             &["H", "I", "E"],
         ),
     ] {
-        if let Some((name, measured)) = top_of(font, master.id, names)
+        if let Some((name, measured)) = reference_top(font, master.id, names)
             && (measured - declared).abs() > tolerance
         {
             findings.push(Finding::new(
@@ -194,9 +204,19 @@ fn check_unicase(font: &Font, findings: &mut Vec<Finding>) {
             .filter_map(|&code| char::from_u32(code))
             .collect()
     };
+    // A lowercase letter with a capital of its own: `a` (A), not `ª`, `º`,
+    // `ß` (SS) or `µ` (whose capital lowercases to Greek mu).
+    let paired = |c: char| {
+        let mut upper = c.to_uppercase();
+        match (upper.next(), upper.next()) {
+            (Some(u), None) => u != c && u.to_lowercase().eq([c]),
+            _ => false,
+        }
+    };
     let cased = exported().any(|glyph| {
         let chars = chars(&glyph.unicodes);
-        chars.iter().any(|c| c.is_lowercase()) && !chars.iter().any(|c| c.is_uppercase())
+        chars.iter().any(|&c| c.is_lowercase() && paired(c))
+            && !chars.iter().any(|c| c.is_uppercase())
     });
     if !cased {
         return;

@@ -11,6 +11,7 @@ use forma_interop::{InteropError, write_ufo_unstaged};
 use forma_model::Font;
 
 use crate::CompileError;
+use crate::finish::finish;
 
 /// The UFO inside the temporary folder; it does not exist until written.
 const UFO_NAME: &str = "font.ufo";
@@ -33,7 +34,7 @@ pub(crate) fn build(font: &Font) -> Result<Vec<u8>, CompileError> {
     // staging folder to rename, which on Windows can fail while a virus
     // scanner still holds one of the files just written.
     write_ufo_unstaged(font, master, &ufo).map_err(ufo_error)?;
-    run_fontc(&ufo)
+    finish(run_fontc(&ufo)?)
 }
 
 /// Classifies a failure to write the UFO.

@@ -236,3 +236,43 @@ fn components_count_for_the_line() {
     });
     assert!(has(&font, "app.glyph_above_line", Severity::Error));
 }
+
+#[test]
+fn ordinals_and_letters_without_a_capital_do_not_make_a_font_cased() {
+    let mut font = clean_font();
+    let h = id_of(&font, "H");
+    common::edit_glyph(&mut font, h, |glyph| glyph.unicodes.push('h' as u32));
+    // ª º ß µ are lowercase but have no capital of their own to pair with.
+    for (name, code) in [
+        ("ordfeminine", 0xAA),
+        ("ordmasculine", 0xBA),
+        ("germandbls", 0xDF),
+        ("uni00B5", 0xB5),
+    ] {
+        add_glyph(
+            &mut font,
+            name,
+            &[code],
+            500.0,
+            vec![clean_rect(0, 50, 0, 450, 500)],
+        );
+    }
+    assert!(
+        app_findings(&font)
+            .iter()
+            .all(|(id, ..)| id != "app.unicase_in_cased_font")
+    );
+}
+
+#[test]
+fn unexported_reference_letters_are_not_measured() {
+    let mut font = ready_font();
+    // H is drawn too tall and left out of the export: the cap height is
+    // measured on I.
+    let h = id_of(&font, "H");
+    default_layer(&mut font, h, |layer| {
+        layer.paths = vec![clean_rect(0, 50, 0, 550, 800)]
+    });
+    common::edit_glyph(&mut font, h, |glyph| glyph.export = false);
+    assert_eq!(app_findings(&font), Vec::new());
+}

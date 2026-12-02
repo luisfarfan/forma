@@ -181,3 +181,89 @@ fn exports_a_gasp_table() {
     assert_eq!(ranges[0].range_max_ppem(), 0xFFFF);
     assert_eq!(ranges[0].range_gasp_behavior().bits(), 0x000F);
 }
+
+/// The `(yMin, yMax)` of the `head` table and the win metrics of OS/2.
+fn head_and_win(bytes: &[u8]) -> ((i16, i16), (u16, u16)) {
+    let font = FontRef::new(bytes).expect("parses");
+    let head = font.head().expect("head");
+    let os2 = font.os2().expect("OS/2");
+    (
+        (head.y_min(), head.y_max()),
+        (os2.us_win_ascent(), os2.us_win_descent()),
+    )
+}
+
+#[test]
+fn win_metrics_cover_the_quadratic_control_points() {
+    // A curve without a point at its extremes: the TrueType conversion puts
+    // off-curve points above the exact cubic's top, and `head` counts them.
+    let mut font = demo_font();
+    let paths = svg(&["M100 -150 L500 -150 C500 1000 100 1400 100 400 Z".to_owned()]);
+    add_glyph(&mut font, "O.tall", &[0x1D0F], 600.0, paths);
+    let bytes = ttf(&font);
+    let ((y_min, y_max), (win_ascent, win_descent)) = head_and_win(&bytes);
+    assert_eq!(i32::from(win_ascent), i32::from(y_max));
+    assert_eq!(i32::from(win_descent), -i32::from(y_min));
+}
+
+#[test]
+fn patched_font_keeps_valid_checksums() {
+    let mut font = demo_font();
+    let paths = svg(&["M100 -150 L500 -150 C500 1000 100 1400 100 400 Z".to_owned()]);
+    add_glyph(&mut font, "O.tall", &[0x1D0F], 600.0, paths);
+    let bytes = ttf(&font);
+    // The whole file sums to 0xB1B0AFBA (OpenType `head` checksum rule).
+    let mut padded = bytes.clone();
+    padded.resize(bytes.len().div_ceil(4) * 4, 0);
+    let sum = padded
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|word| u32::from_be_bytes(*word))
+        .fold(0u32, u32::wrapping_add);
+    assert_eq!(sum, 0xB1B0_AFBA);
+    // And the OS/2 record's checksum matches its data.
+    let parsed = FontRef::new(&bytes).expect("parses");
+    let record = parsed
+        .table_directory
+        .table_records()
+        .iter()
+        .find(|record| record.tag() == read_fonts::types::Tag::new(b"OS/2"))
+        .expect("OS/2 record");
+    let start = record.offset() as usize;
+    let mut table = bytes[start..start + record.length() as usize].to_vec();
+    table.resize(table.len().div_ceil(4) * 4, 0);
+    let table_sum = table
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|word| u32::from_be_bytes(*word))
+        .fold(0u32, u32::wrapping_add);
+    assert_eq!(table_sum, record.checksum());
+}
+
+#[test]
+fn compile_refuses_to_lose_the_name_table() {
+    // Built directly (the editor refuses this much name text): the compiler
+    // drops a name table past 64 KiB; the export must fail, not succeed.
+    let mut font = demo_font();
+    let long = |c: char| -> String { std::iter::repeat_n(c, 16_000).collect() };
+    font.info.license = Some(long('a'));
+    font.info.description = Some(long('b'));
+    font.info.trademark = Some(long('c'));
+    font.info.sample_text = Some(long('d'));
+    font.info.manufacturer = Some(long('e'));
+    assert!(compile(&font, OutputFormat::Ttf).is_err());
+}
+
+#[test]
+fn name_strings_lose_trailing_whitespace() {
+    // fontspector name/trailing_spaces fails on them; the OFL text file ends
+    // with a newline.
+    let mut font = demo_font();
+    font.info.license = Some("Licensed under the OFL.\n".into());
+    font.info.designer = Some("Ana  ".into());
+    let bytes = ttf(&font);
+    assert_eq!(names(&bytes, 13), vec!["Licensed under the OFL."]);
+    assert_eq!(names(&bytes, 9), vec!["Ana"]);
+}

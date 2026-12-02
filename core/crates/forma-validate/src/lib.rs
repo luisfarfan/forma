@@ -46,7 +46,7 @@
 
 #![forbid(unsafe_code)]
 
-mod app_checks;
+pub mod app_checks;
 mod binary_checks;
 pub mod charset;
 mod model_checks;

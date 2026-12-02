@@ -267,3 +267,65 @@ fn charset_check_knows_the_latin_profiles() {
         error.message
     );
 }
+
+#[test]
+fn name_text_has_a_total_budget() {
+    let mut engine = engine();
+    let doc = new_doc(&mut engine);
+    let long = |c: char| -> String { std::iter::repeat_n(c, 16_000).collect() };
+    // Each field is within its limit; together they would not fit the name
+    // table (at most 64 KiB of UTF-16).
+    let error = set(
+        &mut engine,
+        &doc,
+        0,
+        json!({ "license": long('a'), "description": long('b'), "trademark": long('c'),
+                "sample_text": long('d'), "manufacturer": long('e') }),
+    )
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::LimitExceeded, "{error:?}");
+    assert!(
+        info(&mut engine, &doc)
+            .get("license")
+            .is_none_or(Value::is_null)
+    );
+    // Built up over several calls, the one past the budget is refused.
+    let medium = |c: char| -> String { std::iter::repeat_n(c, 12_000).collect() };
+    set(&mut engine, &doc, 0, json!({ "license": medium('a') })).expect("first");
+    set(&mut engine, &doc, 1, json!({ "description": medium('b') })).expect("second");
+    let error = set(&mut engine, &doc, 2, json!({ "copyright": medium('c') })).unwrap_err();
+    assert_eq!(error.code, ErrorCode::LimitExceeded, "{error:?}");
+}
+
+#[test]
+fn older_text_fields_have_the_field_limit() {
+    let mut engine = engine();
+    let doc = new_doc(&mut engine);
+    let long = "x".repeat(16 * 1024 + 1);
+    for field in ["copyright", "designer", "family_name", "style_name"] {
+        let mut fields = json!({});
+        fields[field] = json!(long);
+        let error = set(&mut engine, &doc, 0, fields).unwrap_err();
+        assert_eq!(error.code, ErrorCode::LimitExceeded, "{field}: {error:?}");
+    }
+}
+
+#[test]
+fn vendor_id_follows_the_opentype_tag_rule() {
+    let mut engine = engine();
+    let doc = new_doc(&mut engine);
+    // A tag starts with a non-space and has spaces only at its end.
+    for bad in [" AB", "A B"] {
+        let error = set(&mut engine, &doc, 0, json!({ "vendor_id": bad })).unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidArgument, "{bad:?}: {error:?}");
+    }
+    set(&mut engine, &doc, 0, json!({ "vendor_id": "AB " })).expect("trailing space");
+    assert_eq!(info(&mut engine, &doc)["vendor_id"], json!("AB"));
+    // Only spaces: no vendor, as the empty string.
+    set(&mut engine, &doc, 1, json!({ "vendor_id": "   " })).expect("spaces");
+    assert!(
+        info(&mut engine, &doc)
+            .get("vendor_id")
+            .is_none_or(Value::is_null)
+    );
+}

@@ -218,6 +218,13 @@ fn bit_list(value: u16) -> Vec<u8> {
     (0..16).filter(|bit| value & (1 << bit) != 0).collect()
 }
 
+/// A text for the name table, without trailing whitespace (fontspector
+/// fails a name record that ends with it), or `None` when nothing is left.
+fn name_text(text: &Option<String>) -> Option<String> {
+    let trimmed = text.as_deref()?.trim_end();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
 /// `OS/2.fsSelection` bit 7: line spacing uses the typographic metrics.
 const USE_TYPO_METRICS: u8 = 7;
 
@@ -244,16 +251,16 @@ fn font_info(font: &Font, master: &Master, bounds: Option<(f64, f64)>) -> norad:
         cap_height: Some(metrics.cap_height),
         version_major: Some(i32::from(info.version_major)),
         version_minor: Some(u32::from(info.version_minor)),
-        copyright: info.copyright.clone(),
-        trademark: info.trademark.clone(),
-        open_type_name_designer: info.designer.clone(),
-        open_type_name_designer_url: info.designer_url.clone(),
-        open_type_name_manufacturer: info.manufacturer.clone(),
-        open_type_name_manufacturer_url: info.manufacturer_url.clone(),
-        open_type_name_license: info.license.clone(),
-        open_type_name_license_url: info.license_url.clone(),
-        open_type_name_description: info.description.clone(),
-        open_type_name_sample_text: info.sample_text.clone(),
+        copyright: name_text(&info.copyright),
+        trademark: name_text(&info.trademark),
+        open_type_name_designer: name_text(&info.designer),
+        open_type_name_designer_url: name_text(&info.designer_url),
+        open_type_name_manufacturer: name_text(&info.manufacturer),
+        open_type_name_manufacturer_url: name_text(&info.manufacturer_url),
+        open_type_name_license: name_text(&info.license),
+        open_type_name_license_url: name_text(&info.license_url),
+        open_type_name_description: name_text(&info.description),
+        open_type_name_sample_text: name_text(&info.sample_text),
         open_type_name_version: Some(format!(
             "Version {}.{:03}",
             info.version_major, info.version_minor
