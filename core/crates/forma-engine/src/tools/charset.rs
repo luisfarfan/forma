@@ -1,7 +1,7 @@
 //! Quality: `charset_check`.
 
 use forma_model::Actor;
-use forma_validate::charset::{check_charset, profile};
+use forma_validate::charset::{PROFILES, check_charset, profile};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -20,7 +20,9 @@ pub(crate) const CHECK: CommandSpec = CommandSpec {
     title: "Check character set",
     description: "Check which code points the exported glyphs of `doc` encode. Give exactly \
                   one of `profile` (\"unicase-es\": the 119 characters of a Spanish unicase \
-                  alphabet, digits, punctuation and symbols) or `codepoints` (integers or text \
+                  alphabet, digits, punctuation and symbols; \"latin-es-en\": those and ^ ` | ~ \
+                  ª º °, 126, with lowercase letters of their own; \"latin-west\": the 218 of \
+                  Windows-1252, a coverage report) or `codepoints` (integers or text \
                   such as \"U+0041\"). Returns `rev`, `required`, `covered`, `coverage` (0 to \
                   1), the `missing` code points as \"U+XXXX c\", and the glyph names that \
                   encode a required code point as `composite` (components only) or `outlined` \
@@ -40,7 +42,8 @@ pub(crate) const CHECK: CommandSpec = CommandSpec {
 pub struct CharsetCheckArgs {
     /// The document handle.
     pub doc: DocHandle,
-    /// A built-in profile: `unicase-es`. Exclusive with `codepoints`.
+    /// A built-in profile: `unicase-es`, `latin-es-en` or `latin-west`.
+    /// Exclusive with `codepoints`.
     #[serde(default)]
     pub profile: Option<String>,
     /// The code points to require, as integers or text such as `"U+0041"`.
@@ -108,7 +111,8 @@ fn charset_check(engine: &mut Engine, _actor: &Actor, raw: Value) -> Result<Tool
         (Some(name), None) => {
             let codes = profile(name).ok_or_else(|| {
                 ToolError::invalid_argument(format!(
-                    "unknown profile '{name}'; the profiles are: unicase-es"
+                    "unknown profile '{name}'; the profiles are: {}",
+                    PROFILES.join(", ")
                 ))
             })?;
             (Some(name.clone()), codes.to_vec())

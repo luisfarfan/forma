@@ -236,3 +236,34 @@ fn validate_target_app_adds_the_app_checks() {
     );
     assert!(!checks(&app).contains(&"app.license_missing".to_owned()));
 }
+
+#[test]
+fn charset_check_knows_the_latin_profiles() {
+    let mut engine = engine();
+    let doc = new_doc(&mut engine);
+    for (profile, required) in [
+        ("unicase-es", 119),
+        ("latin-es-en", 126),
+        ("latin-west", 218),
+    ] {
+        let done = ok(
+            &mut engine,
+            "charset_check",
+            json!({ "doc": doc, "profile": profile }),
+        );
+        assert_eq!(done["required"], json!(required), "{profile}");
+    }
+    let error = err(
+        &mut engine,
+        "charset_check",
+        json!({ "doc": doc, "profile": "klingon" }),
+    );
+    assert_eq!(error.code, ErrorCode::InvalidArgument);
+    assert!(
+        error
+            .message
+            .contains("unicase-es, latin-es-en, latin-west"),
+        "{}",
+        error.message
+    );
+}
