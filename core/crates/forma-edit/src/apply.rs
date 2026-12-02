@@ -103,6 +103,32 @@ pub fn apply(font: &Font, cmd: &Command) -> Result<(Font, BTreeSet<EntityKey>), 
                 units_per_em: *units_per_em,
             },
         )?,
+        Command::SetFontMetadata {
+            license,
+            license_url,
+            vendor_id,
+            manufacturer,
+            manufacturer_url,
+            designer_url,
+            description,
+            trademark,
+            sample_text,
+            embedding,
+        } => fontwide::set_font_metadata(
+            &mut next,
+            &fontwide::MetadataUpdate {
+                license: license.as_deref(),
+                license_url: license_url.as_deref(),
+                vendor_id: vendor_id.as_deref(),
+                manufacturer: manufacturer.as_deref(),
+                manufacturer_url: manufacturer_url.as_deref(),
+                designer_url: designer_url.as_deref(),
+                description: description.as_deref(),
+                trademark: trademark.as_deref(),
+                sample_text: sample_text.as_deref(),
+                embedding: *embedding,
+            },
+        )?,
         Command::SetVerticalMetrics {
             master,
             ascender,
@@ -184,6 +210,7 @@ pub fn affected_glyph_count(font: &Font, cmd: &Command) -> usize {
         Command::ApplyGeometryFixes { glyphs, .. } if glyphs.is_empty() => font.glyphs.len(),
         Command::ApplyGeometryFixes { glyphs, .. } => distinct(glyphs),
         Command::SetFontInfo { .. }
+        | Command::SetFontMetadata { .. }
         | Command::SetVerticalMetrics { .. }
         | Command::SetKerningPair { .. }
         | Command::SetKerningGroup { .. }

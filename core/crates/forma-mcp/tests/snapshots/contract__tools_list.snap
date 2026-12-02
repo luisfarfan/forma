@@ -1,6 +1,5 @@
 ---
 source: crates/forma-mcp/tests/contract.rs
-assertion_line: 229
 expression: "lists[0]"
 ---
 {
@@ -1322,8 +1321,50 @@ expression: "lists[0]"
     {
       "name": "font_set_info",
       "title": "Set font info",
-      "description": "Change the naming and version information of the font in `doc`: `family_name`, `style_name`, `version_major`, `version_minor`, `copyright` and `designer` (an empty string removes these two) and `units_per_em` (16 to 16384; only the number changes, outlines are not scaled). Give at least one field. Pass the latest `rev` you received as `base_rev`; if an entity this call touches changed after it, the call fails with REVISION_CONFLICT: re-read and retry.",
+      "description": "Change the naming, version, license and embedding information of the font in `doc`. Text fields (`copyright`, `designer`, `license`, `license_url`, `vendor_id`, `manufacturer`, `manufacturer_url`, `designer_url`, `description`, `trademark`, `sample_text`): an empty string removes one; at most 16 KiB each. `embedding` is the OS/2 fsType permission, `installable` by default (right for fonts of one's own or OFL). `license_preset` fills the license: `ofl-1.1` (SIL Open Font License text and URL) or `all-rights-reserved` (no license, preview_print); explicit fields win. `units_per_em` changes only the number (outlines are not scaled). Give at least one field. Pass the latest `rev` you received as `base_rev`; if an entity this call touches changed after it, the call fails with REVISION_CONFLICT: re-read and retry.",
       "inputSchema": {
+        "$defs": {
+          "Embedding": {
+            "description": "Embedding permissions of the font file (`OS/2.fsType`).",
+            "oneOf": [
+              {
+                "const": "installable",
+                "description": "Installable embedding (`fsType` 0): no restriction, the right value\nfor fonts of one's own or under the SIL Open Font License.",
+                "type": "string"
+              },
+              {
+                "const": "editable",
+                "description": "Editable embedding (`fsType` 8).",
+                "type": "string"
+              },
+              {
+                "const": "preview_print",
+                "description": "Preview and print embedding (`fsType` 4).",
+                "type": "string"
+              },
+              {
+                "const": "restricted",
+                "description": "Restricted license embedding (`fsType` 2).",
+                "type": "string"
+              }
+            ]
+          },
+          "LicensePreset": {
+            "description": "A known license `font_set_info` can fill in.",
+            "oneOf": [
+              {
+                "const": "ofl-1.1",
+                "description": "The SIL Open Font License 1.1: its text (as SIL publishes it at\n<https://openfontlicense.org/documents/OFL.txt>, without the copyright\ntemplate lines, which belong in `copyright`) as the license, and\n<https://openfontlicense.org> as the license URL, as SIL asks in \"How\ndo I apply the OFL to my font?\"; embedding installable.",
+                "type": "string"
+              },
+              {
+                "const": "all-rights-reserved",
+                "description": "No license granted: no license text or URL, embedding\n`preview_print`.",
+                "type": "string"
+              }
+            ]
+          }
+        },
         "additionalProperties": false,
         "description": "Arguments of `font_set_info`: the document, the base revision and at least one font info field to change.",
         "properties": {
@@ -1341,9 +1382,25 @@ expression: "lists[0]"
               "null"
             ]
           },
+          "description": {
+            "default": null,
+            "description": "A description of the font (name ID 10); an empty string removes it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "designer": {
             "default": null,
             "description": "The designer; an empty string removes it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "designer_url": {
+            "default": null,
+            "description": "The designer URL (name ID 12); an empty string removes it.",
             "type": [
               "string",
               "null"
@@ -1358,9 +1415,73 @@ expression: "lists[0]"
             "description": "Only plan the call: change nothing and return `{rev, plan}`, the plan of what the call would do, with a `plan_token` that plan_commit can run once the user confirms.",
             "type": "boolean"
           },
+          "embedding": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Embedding"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The embedding permission (OS/2 fsType)."
+          },
           "family_name": {
             "default": null,
             "description": "The family name; not empty.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "license": {
+            "default": null,
+            "description": "The license notice (OpenType name ID 13); an empty string removes it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "license_preset": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/LicensePreset"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Fills the license fields from a known license; explicit fields win."
+          },
+          "license_url": {
+            "default": null,
+            "description": "The license URL (name ID 14); an empty string removes it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "manufacturer": {
+            "default": null,
+            "description": "The manufacturer (name ID 8); an empty string removes it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "manufacturer_url": {
+            "default": null,
+            "description": "The manufacturer URL (name ID 11); an empty string removes it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sample_text": {
+            "default": null,
+            "description": "Sample text (name ID 19); an empty string removes it.",
             "type": [
               "string",
               "null"
@@ -1374,6 +1495,14 @@ expression: "lists[0]"
               "null"
             ]
           },
+          "trademark": {
+            "default": null,
+            "description": "The trademark notice (name ID 7); an empty string removes it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "units_per_em": {
             "default": null,
             "description": "Units per em, from 16 to 16384. Outlines are not scaled.",
@@ -1382,6 +1511,14 @@ expression: "lists[0]"
             "minimum": 16,
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "vendor_id": {
+            "default": null,
+            "description": "The vendor identifier (OS/2 achVendID): 1 to 4 printable ASCII\ncharacters; an empty string removes it.",
+            "type": [
+              "string",
               "null"
             ]
           },

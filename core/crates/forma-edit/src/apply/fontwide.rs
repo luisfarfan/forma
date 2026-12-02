@@ -2,10 +2,10 @@
 
 use std::collections::BTreeSet;
 
-use forma_model::{EntityKey, Font, MAX_UNITS_PER_EM, MIN_UNITS_PER_EM, MasterId};
+use forma_model::{Embedding, EntityKey, Font, MAX_UNITS_PER_EM, MIN_UNITS_PER_EM, MasterId};
 
 use super::{Touched, resolve_master};
-use crate::EditError;
+use crate::{EditError, MAX_INFO_TEXT_BYTES};
 
 /// The fields of a `SetFontInfo` command.
 pub(super) struct InfoUpdate<'a> {
@@ -83,6 +83,101 @@ pub(super) fn set_font_info(
     }
     if let Some(units) = update.units_per_em {
         font.units_per_em = units;
+    }
+    Ok(BTreeSet::from([EntityKey::FontInfo]))
+}
+
+/// The fields of a `SetFontMetadata` command.
+pub(super) struct MetadataUpdate<'a> {
+    pub license: Option<&'a str>,
+    pub license_url: Option<&'a str>,
+    pub vendor_id: Option<&'a str>,
+    pub manufacturer: Option<&'a str>,
+    pub manufacturer_url: Option<&'a str>,
+    pub designer_url: Option<&'a str>,
+    pub description: Option<&'a str>,
+    pub trademark: Option<&'a str>,
+    pub sample_text: Option<&'a str>,
+    pub embedding: Option<Embedding>,
+}
+
+impl MetadataUpdate<'_> {
+    fn texts(&self) -> [(&'static str, Option<&str>); 9] {
+        [
+            ("license", self.license),
+            ("license_url", self.license_url),
+            ("vendor_id", self.vendor_id),
+            ("manufacturer", self.manufacturer),
+            ("manufacturer_url", self.manufacturer_url),
+            ("designer_url", self.designer_url),
+            ("description", self.description),
+            ("trademark", self.trademark),
+            ("sample_text", self.sample_text),
+        ]
+    }
+}
+
+/// A vendor identifier: 1 to 4 printable ASCII characters (`OS/2.achVendID`
+/// pads it with spaces on export).
+fn check_vendor_id(value: &str) -> Result<(), EditError> {
+    let printable = value.bytes().all(|b| (0x20..=0x7E).contains(&b));
+    if printable && value.len() <= 4 {
+        Ok(())
+    } else {
+        Err(EditError::InvalidArgument(format!(
+            "vendor_id {value:?} must be 1 to 4 printable ASCII characters"
+        )))
+    }
+}
+
+pub(super) fn set_font_metadata(
+    font: &mut Font,
+    update: &MetadataUpdate<'_>,
+) -> Result<Touched, EditError> {
+    let texts = update.texts();
+    if texts.iter().all(|(_, v)| v.is_none()) && update.embedding.is_none() {
+        return Err(EditError::InvalidArgument(
+            "nothing to set: give at least one font metadata field".into(),
+        ));
+    }
+    for (what, value) in texts {
+        let Some(value) = value else { continue };
+        if value.len() > MAX_INFO_TEXT_BYTES {
+            return Err(EditError::LimitExceeded {
+                message: format!(
+                    "{what} is {} bytes long; the limit is {MAX_INFO_TEXT_BYTES} bytes",
+                    value.len()
+                ),
+                limit: MAX_INFO_TEXT_BYTES as u64,
+                actual: value.len() as u64,
+            });
+        }
+    }
+    if let Some(vendor) = update.vendor_id
+        && !vendor.is_empty()
+    {
+        check_vendor_id(vendor)?;
+    }
+
+    let info = &mut font.info;
+    let slots: [(&mut Option<String>, Option<&str>); 9] = [
+        (&mut info.license, update.license),
+        (&mut info.license_url, update.license_url),
+        (&mut info.vendor_id, update.vendor_id),
+        (&mut info.manufacturer, update.manufacturer),
+        (&mut info.manufacturer_url, update.manufacturer_url),
+        (&mut info.designer_url, update.designer_url),
+        (&mut info.description, update.description),
+        (&mut info.trademark, update.trademark),
+        (&mut info.sample_text, update.sample_text),
+    ];
+    for (slot, value) in slots {
+        if let Some(text) = value {
+            *slot = optional_text(text);
+        }
+    }
+    if let Some(embedding) = update.embedding {
+        info.embedding = embedding;
     }
     Ok(BTreeSet::from([EntityKey::FontInfo]))
 }

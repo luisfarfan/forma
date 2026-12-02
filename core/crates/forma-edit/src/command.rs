@@ -16,7 +16,7 @@ use std::str::FromStr;
 
 use forma_geometry::IssueKind;
 use forma_model::{
-    Font, GlyphId, KernRef, KernSide, MasterId, Path, PathId, Provenance, Transform,
+    Embedding, Font, GlyphId, KernRef, KernSide, MasterId, Path, PathId, Provenance, Transform,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -331,6 +331,31 @@ pub enum Command {
         designer: Option<String>,
         /// Units per em, within 16 to 16384.
         units_per_em: Option<u16>,
+    },
+    /// Sets the license metadata and embedding permissions of the font. At
+    /// least one field must be given. For text fields an empty string
+    /// removes the field; each is at most [`crate::MAX_INFO_TEXT_BYTES`] bytes.
+    SetFontMetadata {
+        /// The license notice (`name` ID 13).
+        license: Option<String>,
+        /// The license URL (`name` ID 14).
+        license_url: Option<String>,
+        /// The vendor identifier: 1 to 4 printable ASCII characters.
+        vendor_id: Option<String>,
+        /// Manufacturer name.
+        manufacturer: Option<String>,
+        /// Manufacturer URL.
+        manufacturer_url: Option<String>,
+        /// Designer URL.
+        designer_url: Option<String>,
+        /// Description.
+        description: Option<String>,
+        /// Trademark notice.
+        trademark: Option<String>,
+        /// Sample text.
+        sample_text: Option<String>,
+        /// Embedding permissions.
+        embedding: Option<Embedding>,
     },
     /// Sets vertical metrics of a master. At least one field must be given.
     SetVerticalMetrics {

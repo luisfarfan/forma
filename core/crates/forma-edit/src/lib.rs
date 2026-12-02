@@ -35,6 +35,10 @@ mod error;
 mod history;
 
 pub use apply::{affected_glyph_count, apply, mark_design_changes};
+
+/// The longest a font info text field may be, in bytes (a license notice
+/// with the full SIL Open Font License text is about 4.4 KiB).
+pub const MAX_INFO_TEXT_BYTES: usize = 16 * 1024;
 pub use command::{Command, ComponentInput, ContourAction, GlyphRef, KernRefInput, NodeAction};
 pub use diff::{FontDiff, GlyphDiff, diff};
 pub use document::Document;
