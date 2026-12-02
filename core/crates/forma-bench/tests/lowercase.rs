@@ -446,3 +446,95 @@ fn added_lowercase_kern_against_the_capitals() {
         assert!(after.contains(pair), "{pair:?} was lost");
     }
 }
+
+#[test]
+fn a_lowercase_sheet_added_to_a_full_font_is_kerned() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut rows: Vec<&str> = CAPITALS.to_vec();
+    rows.push(FIGURES);
+    let capitals = sheet(dir.path(), "capitals", &rows);
+    let lowercase = sheet(dir.path(), "lowercase", &LOWERCASE);
+    let mut engine = engine(dir.path());
+    let doc = new_doc(&mut engine);
+    ok(
+        &mut engine,
+        "font_from_image",
+        json!({ "doc": doc, "base_rev": 0, "path": capitals, "layout": rows }),
+    );
+    // Every synthesized glyph approved: a full unicase font to kern against.
+    let listed = ok(
+        &mut engine,
+        "glyph_list",
+        json!({ "doc": doc, "limit": 500 }),
+    );
+    let synthesized: Vec<Value> = listed["glyphs"]
+        .as_array()
+        .expect("glyphs")
+        .iter()
+        .filter(|g| g["source"] == json!("synthesized"))
+        .map(|g| g["name"].clone())
+        .collect();
+    assert!(!synthesized.is_empty());
+    let base = rev(&mut engine, &doc);
+    approved(
+        &mut engine,
+        "glyph_review",
+        json!({ "doc": doc, "base_rev": base, "glyphs": synthesized, "decision": "approve" }),
+    );
+    let base = rev(&mut engine, &doc);
+    let out = approved(
+        &mut engine,
+        "font_from_image",
+        json!({ "doc": doc, "base_rev": base, "path": lowercase, "layout": LOWERCASE,
+                "mode": "add" }),
+    );
+    // The new lowercase are kerned among themselves even when the pairs
+    // against every old glyph do not fit in one transaction.
+    assert_eq!(stage(&out, "kern")["status"], json!("ok"), "{out}");
+    let lower = |name: &str| LOWERCASE.iter().any(|row| row.contains(name)) && name.len() == 1;
+    assert!(
+        kerned_pairs(&mut engine, &doc)
+            .iter()
+            .any(|(l, r)| lower(l) && lower(r)),
+        "no lowercase pair is kerned"
+    );
+}
+
+#[test]
+fn a_dotlessi_edited_by_hand_is_not_derived_again() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut rows: Vec<&str> = CAPITALS.to_vec();
+    rows.extend(LOWERCASE);
+    let hand = sheet(dir.path(), "hand", &rows);
+    let garamond = {
+        let scene = rows_scene("eb-garamond", CAP_PX, &rows).expect("scene");
+        let (bytes, extension, _) = finish(scene, Degradation::None).expect("render");
+        let path = dir.path().join(format!("garamond.{extension}"));
+        std::fs::write(&path, bytes).expect("write");
+        path
+    };
+    let mut engine = engine(dir.path());
+    let doc = new_doc(&mut engine);
+    ok(
+        &mut engine,
+        "font_from_image",
+        json!({ "doc": doc, "base_rev": 0, "path": hand, "layout": rows }),
+    );
+    let base = rev(&mut engine, &doc);
+    approved(
+        &mut engine,
+        "glyph_set_outline",
+        json!({ "doc": doc, "base_rev": base, "glyph": "dotlessi",
+                "svg_path": "M100 0 L177 0 L177 400 L100 400 Z" }),
+    );
+    let base = rev(&mut engine, &doc);
+    approved(
+        &mut engine,
+        "font_from_image",
+        json!({ "doc": doc, "base_rev": base, "path": garamond, "layout": rows }),
+    );
+    assert_eq!(
+        x_extent(&glyph(&mut engine, &doc, "dotlessi")),
+        (100.0, 177.0)
+    );
+}

@@ -780,8 +780,14 @@ fn release_code(font: &Font, code: u32, keep: &str) -> Option<(String, Command)>
 /// What the kern stage does.
 enum KernPlan {
     /// These commands, which fit in the transaction; `grouped` when the
-    /// pairs go through groups of look-alike sides.
-    Fits { cmds: Vec<Command>, grouped: bool },
+    /// pairs go through groups of look-alike sides; `partial` with the
+    /// commands the pairs against the partners would have taken, when they
+    /// did not fit and only the glyphs of the call are kerned.
+    Fits {
+        cmds: Vec<Command>,
+        grouped: bool,
+        partial: Option<usize>,
+    },
     /// Kerning would take this many commands, more than the transaction has
     /// room for: nothing is changed.
     TooMany(usize),
@@ -883,10 +889,21 @@ fn kern_commands(
         return Ok(KernPlan::Fits {
             cmds: clear,
             grouped: false,
+            partial: None,
         });
     }
     if !partners.is_empty() {
-        return Ok(KernPlan::TooMany(clear.len() + ungrouped.len()));
+        // Too many against the partners: the glyphs of the call are still
+        // kerned among themselves.
+        let wanted = clear.len() + ungrouped.len();
+        return Ok(match kern_commands(font, master, glyphs, &[], room)? {
+            KernPlan::Fits { cmds, grouped, .. } => KernPlan::Fits {
+                cmds,
+                grouped,
+                partial: Some(wanted),
+            },
+            too_many => too_many,
+        });
     }
     match kern(true) {
         Ok(grouped) if clear.len() + grouped.len() <= room => {
@@ -894,6 +911,7 @@ fn kern_commands(
             Ok(KernPlan::Fits {
                 cmds: clear,
                 grouped: true,
+                partial: None,
             })
         }
         Ok(grouped) => Ok(KernPlan::TooMany(clear.len() + grouped.len())),
@@ -925,12 +943,14 @@ fn has_ink(font: &Font, name: &str, master: MasterId) -> Result<bool, ToolError>
 /// that a later call can tell it from one drawn by hand.
 const DERIVED_FROM_I: &str = "derive:i";
 
-/// Whether the `dotlessi` of `font` is one [`derive_dotless_i`] made.
+/// Whether the `dotlessi` of `font` is one [`derive_dotless_i`] made and
+/// nobody edited since.
 fn dotless_is_derived(font: &Font) -> bool {
     font.glyph_by_name("dotlessi")
         .and_then(|g| g.provenance.as_ref())
         .is_some_and(|p| {
             p.source == Source::Composed
+                && !p.edited
                 && matches!(&p.detail, ProvenanceDetail::Synthesized { strategy, .. }
                     if strategy == DERIVED_FROM_I)
         })
@@ -1634,10 +1654,26 @@ fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<P
         };
         let room = MAX_BATCH_OPS.saturating_sub(steps.cmds.len());
         match kern_commands(&steps.after, master, &to_kern, &partners, room) {
-            Ok(KernPlan::Fits { cmds, grouped }) => {
+            Ok(KernPlan::Fits {
+                cmds,
+                grouped,
+                partial,
+            }) => {
                 let count = cmds.len();
                 for cmd in cmds {
                     steps.push(cmd)?;
+                }
+                if let Some(wanted) = partial {
+                    attention.push(AttentionItem {
+                        kind: "kerning_partial".into(),
+                        glyph: None,
+                        row: None,
+                        reason: format!(
+                            "the new glyphs are kerned among themselves; their pairs with the \
+                             glyphs the font had take {wanted} commands, too many for the same \
+                             transaction: kern them with kerning_auto afterwards"
+                        ),
+                    });
                 }
                 stages.push(stage(
                     "kern",

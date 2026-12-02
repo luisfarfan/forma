@@ -34,11 +34,11 @@ Cada decisión dice qué se resolvió, por qué y qué cuesta si resulta equivoc
 19. El perfil por defecto es `latin-es-en` si la hoja dibuja una minúscula de verdad (la minúscula de una mayúscula: `ª` y `º` no cuentan) o si el documento ya tiene una; si no, `unicase-es`.
 20. `latin-west` compone también las demás letras acentuadas de Windows-1252 (44) cuando existen la base y la marca; la cedilla va abajo.
 21. Una letra cuya base o marca no tiene contorno se salta, con el aviso `compose_skipped`, en lugar de abortar la llamada.
-22. `dotlessi` se deriva de `i` quitando el contorno más alto que empieza por encima de la altura de x. Si el punto no está separado, se avisa con `needs_design`. La derivada queda marcada en su procedencia (`Composed`, estrategia `derive:i`) y se deriva otra vez cuando la `i` se vuelve a trazar; una `dotlessi` dibujada a mano no se toca.
+22. `dotlessi` se deriva de `i` quitando el contorno más alto que empieza por encima de la altura de x. Si el punto no está separado, se avisa con `needs_design`. La derivada queda marcada en su procedencia (`Composed`, estrategia `derive:i`) y se deriva otra vez cuando la `i` se vuelve a trazar. Una `dotlessi` dibujada o editada a mano no se toca; una aprobada vuelve a quedar pendiente, porque su aprobación era para la `i` anterior.
 23. La línea de una fila se mide con las cajas de píxel enteras de sus letras, hasta ~1 px más alta que la tinta.
 24. Con mayúsculas en la hoja, todas las filas toman su escala y la altura de x se mide y se escribe en el master. Solo una hoja de puras minúsculas escala su línea de x a la del master. Una fila de minúsculas sin letras de altura de x toma la escala de la hoja; se salta (`row_unscalable`) solo si ninguna fila de la hoja da una escala.
 25. El código de una minúscula que una mayúscula unicase también lleva pasa al glifo nuevo (aviso `codepoint_moved`) en los dos modos, y aunque la mayúscula se trace otra vez en la misma llamada, en cualquier orden de filas.
-26. En modo `add`, el espaciado cubre solo los glifos nuevos: reespaciar movería las mayúsculas. El kerning cubre los nuevos entre sí y contra los glifos que ya había (To, Va), sin tocar los pares entre glifos viejos.
+26. En modo `add`, el espaciado cubre solo los glifos nuevos: reespaciar movería las mayúsculas. El kerning cubre los nuevos entre sí y contra los glifos que ya había (To, Va), sin tocar los pares entre glifos viejos. Si los pares contra los viejos no caben en una transacción, se kernean los nuevos entre sí, y el aviso `kerning_partial` pide completar con `kerning_auto`.
 27. El kerning se calcula entero antes de cambiar nada. Primero se intenta glifo a glifo; si no cabe en una transacción (2000 comandos), se intenta con grupos. Si tampoco cabe, el kerning queda como estaba y un aviso dice que se haga con `kerning_auto`.
 28. "IA" se detecta como palabra entera (`IA` o `AI`) en `source_label`. Las hojas etiquetadas así, o cualquier hoja etiquetada bajo la política `auto`, esperan una mirada glifo por glifo.
 29. La hoja del criterio 1 incluye una fila de cifras y otra `& @ €`: el `1` y el `8` de una letra manuscrita no siguen un esqueleto, y `& @ €` no tienen receta.
@@ -58,3 +58,13 @@ Cada decisión dice qué se resolvió, por qué y qué cuesta si resulta equivoc
   5. En modo `add` no se kerneaban las minúsculas nuevas contra las mayúsculas.
 
   Los menores diferidos (comprobar la altura de x medida, el umbral de filas atípicas en el camino escalado, la `i` con punto de dos contornos, `source_label` con caracteres de control) quedan para un hito posterior.
+- **Revisión final** (bloque E: oráculo, escenario, página y las correcciones anteriores): 0 críticos y 2 importantes, corregidos con un test que primero falló:
+  1. Una hoja de minúsculas agregada con `add` a una fuente completa quedaba sin ningún kerning, porque los pares contra todos los glifos viejos no cabían.
+  2. Una `dotlessi` editada a mano se reemplazaba al volver a trazar la `i`.
+
+  Los menores quedan diferidos:
+  - el oráculo trata como fallo el ERROR de red de `fontdata_namecheck`, que el criterio 5 permite;
+  - la comparación del `name` 5 es por prefijo;
+  - no se reserva lugar en la transacción para el comando de `fit_metrics`;
+  - los errores del intento con grupos se informan como "demasiados comandos";
+  - la prueba de línea usa caracteres que una fuente puede no tener.
