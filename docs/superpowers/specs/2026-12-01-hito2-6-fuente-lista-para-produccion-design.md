@@ -138,3 +138,40 @@ Todos automatizados en la CI de macOS (ADR 0011), salvo el 7.
 5. Regla de métricas de Google Fonts (§4) como regla del motor.
 6. Pruebas en motores reales de macOS en la CI; teléfono real como prueba manual.
 7. Las cinco decisiones abiertas del Hito 2.5 se mantienen con sus valores actuales (p99, plan humano no exigido bajo `auto` salvo para glifos de imágenes marcadas como IA, métricas del alfabeto privado sin publicar, diacríticos de bolas pesadas dibujados, `os2_metrics_match_hhea` resuelta por la regla de §4).
+
+## 11. Enmiendas de la planificación y la ejecución
+
+Lo que la implementación resolvió distinto de lo escrito arriba, o precisó. El detalle y el costo de cada decisión están en `docs/qa/hito2-6/decisiones.md`.
+
+**De la planificación (2026-12-01):**
+
+1. `glyph_compose` no cambia: las marcas se ubican con la caja de la base, y eso ya funciona sobre minúsculas. La derivación de `dotlessi` vive en `font_from_image` (§5.7 la ponía en `glyph_compose`).
+2. `font_from_image` usa `latin-es-en` por defecto solo si hay minúsculas en la hoja o en el documento. Lo demás queda como antes, incluida la puerta de regresión del Hito 2.5.
+3. Los chequeos de `validate` usan ids `app.snake_case` (`app.license_missing`, `app.glyph_above_line`, `app.unicase_in_cased_font`…), con la convención de los demás chequeos, en lugar de los códigos en mayúsculas de §5.5.
+4. `metrics_fit` mide letras, cifras y letras acentuadas para la línea; `win` usa todos los glifos.
+
+**De la ejecución:**
+
+5. §5.1: `achVendID` se escribe como `NONE` cuando no hay vendor, porque fontc siempre escribe el campo; `validate` avisa igual. El `name` 5 lleva el sello del compilador después de `Version X.YYY` (`;fontc 1.0.0`).
+6. §5.1: `license_preset: ofl-1.1` escribe el texto completo de la OFL, como recomienda SIL, y su URL.
+7. §5.2: `gasp` con los cuatro bits (0x000F), lo que escribe `gftools fix-nonhinting`.
+8. §5.3:
+   - `ª` y `º` son esqueletos propios, no `a`/`o` reducidas: escalar solo el ancho las aplastaría.
+   - `cedillacomb` queda `needs_design`, porque la síntesis solo pone marcas arriba.
+   - Las marcas grave, circunfleja, anillo, carón y cedilla se sintetizan solo para `latin-west`; en `latin-es-en` quedarían inalcanzables.
+   - `font_from_image` con `latin-west` compone las 44 acentuadas de Windows-1252 que tengan base y marca.
+9. §5.4, escala:
+   - Con mayúsculas en la hoja, toda fila (también las de solo minúsculas o sin letras) toma su escala o la mediana de la hoja.
+   - Una fila de minúsculas sin letras de altura de x toma la escala de la hoja; solo se salta (`row_unscalable`) si ninguna fila da una escala.
+   - Las hojas sin minúsculas no cambian.
+10. §5.4, `mode: add` y los códigos:
+    - El código de la minúscula pasa de la mayúscula unicase al glifo nuevo en los dos modos, no solo en `add`.
+    - En `add`, el espaciado cubre solo los glifos nuevos, porque reespaciar movería las mayúsculas, que el criterio 2 exige intactas.
+    - El kerning cubre los nuevos entre sí y contra los glifos que ya estaban, sin tocar los pares entre glifos viejos.
+    - Si el kerning no cabe en una transacción, se intenta con grupos; si tampoco cabe, no se cambia nada y se avisa.
+11. §5.4: bajo la política `auto`, cualquier hoja con `source_label` espera una mirada, no solo las marcadas como IA.
+12. §5.5, severidad y chequeos:
+    - Las letras fuera de la línea (`app.glyph_above_line`, `app.glyph_below_line`) son errores.
+    - La línea floja o apretada y las alturas de x y de mayúsculas que no coinciden son avisos.
+    - No hay chequeo `METRICS_MISMATCH`: la exportación siempre escribe `hhea = typo`.
+13. §5.6: la evidencia del teléfono real con la fuente de la hermana se queda en local; en `docs/qa/hito2-6/` solo va la de fuentes propias u OFL.

@@ -1,6 +1,6 @@
 # 04 — Roadmap
 
-> Estado: revisión 4 (motor primero, hitos guiados por fuentes demo y interfaz gráfica al final; ADR 0008) · 2026-10-17. **Hito 1 completado** (CI en verde en los 3 SO, fuzzing nocturno en verde). **Hito 2 completado** (PR #2). **Hito 2.5 completado** (PR #3). Desde el 2026-11-02 rige macOS primero (ADR 0011). **Hito 2.6 en curso** (2026-12-01, ADR 0012); desde el 2026-12-01 el trabajo va directo a `main`.
+> Estado: revisión 4 (motor primero, hitos guiados por fuentes demo y interfaz gráfica al final; ADR 0008) · 2026-10-17. **Hito 1 completado** (CI en verde en los 3 SO, fuzzing nocturno en verde). **Hito 2 completado** (PR #2). **Hito 2.5 completado** (PR #3). Desde el 2026-11-02 rige macOS primero (ADR 0011). **Hito 2.6 completado** (2026-12-02, ADR 0012). Desde el 2026-12-01 el trabajo va directo a `main`.
 > Tamaños relativos: **S** < 2 sem · **M** 2–5 sem · **L** 5–10 sem · **XL** > 10 sem, para un equipo pequeño (1–2 ingenieros + agentes). Son **estimaciones [H]**, no compromisos.
 > **Regla general:** un hito no se cierra sin que pasen sus criterios de aceptación automatizados **en macOS**, y, cuando se indica, una prueba manual con un diseñador. Hasta el Hito 2 se exigían macOS, Windows y Ubuntu 24.04; desde el 2026-11-02 rige **macOS primero** (ADR 0011), y los tres sistemas vuelven a ser obligatorios en el Hito 9. Donde los criterios de los hitos siguientes dicen "en los 3 SO", hasta el Hito 9 se lee "en macOS".
 > Los criterios de los Hitos 3–9 son **provisionales [H]**: cada hito tendrá su especificación, como la del Hito 2, antes de empezar.
@@ -29,7 +29,7 @@ flowchart LR
   F0["Fase 0 ✔<br/>Investigación rev. 2"] --> H1["Hito 1 ✔<br/>Núcleo headless + MCP + CLI<br/>3 SO"]
   H1 --> H2["Hito 2 ✔<br/>Imagen → fuente completa<br/>unicase-es"]
   H2 --> H25["Hito 2.5 ✔<br/>Imagen → fuente autónoma<br/>mínima IA"]
-  H25 --> H26["Hito 2.6<br/>Fuente lista para producción<br/>métricas · licencia · minúsculas"]
+  H25 --> H26["Hito 2.6 ✔<br/>Fuente lista para producción<br/>métricas · licencia · minúsculas"]
   H26 --> H3["Hito 3<br/>Fuente original líquida + muestra de dominio público<br/>anchors · mark/mkmk · alternativas · ligaduras · features"]
   H3 --> H4["Hito 4<br/>Reconstrucción de fuentes OFL premium<br/>UFO · designspace · .glyphs"]
   H4 --> H5["Hito 5<br/>Multi-master y variables"]
@@ -248,7 +248,7 @@ Todos están automatizados en la CI de los 3 SO, salvo el 8, que es la demo manu
 
 ---
 
-## Hito 2.6 — Fuente lista para producción  (en curso)
+## Hito 2.6 — Fuente lista para producción  ✔ **completado** (2026-12-02, en `main`; estado, evidencia y lo que falta del responsable en `docs/qa/hito2-6/README.md`)
 
 > Diseño vinculante: `docs/superpowers/specs/2026-12-01-hito2-6-fuente-lista-para-produccion-design.md` (aprobado por delegación del responsable el 2026-12-01). ADR 0012. Trabajo directo en `main`.
 
