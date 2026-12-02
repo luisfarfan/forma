@@ -208,3 +208,45 @@ fn criterion2_add_lowercase_to_unicase_font() {
         "x top {x_top}, master x-height {x_height}"
     );
 }
+
+#[test]
+fn lowercase_without_x_height_letters_is_never_guessed() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut engine = engine(dir.path());
+    // Alone, a row of ascender letters has no line to scale from: refused,
+    // and the attention says why.
+    let alone = sheet(dir.path(), "alone", &["bdfhkl"]);
+    let doc = new_doc(&mut engine);
+    let error = call(
+        &mut engine,
+        "font_from_image",
+        json!({ "doc": doc, "base_rev": 0, "path": alone, "layout": ["bdfhkl"] }),
+    )
+    .expect_err("nothing to scale from");
+    assert_eq!(error.code, forma_engine::ErrorCode::InvalidArgument);
+    assert!(
+        error.details.to_string().contains("row_unscalable"),
+        "{error:?}"
+    );
+    // With a row of x-height letters on the sheet, it takes the sheet's
+    // scale.
+    let both = sheet(dir.path(), "both", &["bdfhkl", "xnoa"]);
+    let doc = new_doc(&mut engine);
+    let out = ok(
+        &mut engine,
+        "font_from_image",
+        json!({ "doc": doc, "base_rev": 0, "path": both, "layout": ["bdfhkl", "xnoa"] }),
+    );
+    assert!(
+        !out["attention"].to_string().contains("row_unscalable"),
+        "{out}"
+    );
+    let x_height = metrics(&mut engine, &doc)["x_height"].as_f64().expect("x");
+    let x_top = top(&glyph(&mut engine, &doc, "x"));
+    assert!(
+        (x_top - x_height).abs() <= TOLERANCE,
+        "{x_top} vs {x_height}"
+    );
+    // b keeps its drawn proportion: taller than the x-height.
+    assert!(top(&glyph(&mut engine, &doc, "b")) > x_height + 100.0);
+}
