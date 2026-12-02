@@ -10,6 +10,11 @@
 # complete unicase-es test font are built the same way and checked by OTS
 # (TTF and WOFF2), HarfBuzz (every kerning pair), fontTools, Chrome (where one
 # is installed) and fontspector.
+# Milestone 3 (criteria 1 to 3, 5 and 6): "Gota Demo", an original liquid font
+# drawn by code, and a mixed-case font from Patrick Hand (OFL) are built over
+# MCP; HarfBuzz checks marks on anchors (mark, mkmk), ss01 and liga, fontTools
+# the GDEF classes, OTS and fontspector opentype; the proof sheet is left for
+# the owner to approve.
 #
 # Usage (from any folder):  scripts/acceptance.sh
 #
@@ -52,14 +57,14 @@ fi
 # The same head timestamps from both compilers (fontc and fontmake honour it).
 export SOURCE_DATE_EPOCH=0
 
-step "1/10 Build the release forma binary"
+step "1/12 Build the release forma binary"
 (cd "$core" && cargo build --release -p forma-cli --locked)
 target_dir="$(cd "$core" && cargo metadata --format-version 1 --no-deps |
   "$python" -I -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])')"
 forma="$target_dir/release/forma"
 [[ -x "$forma" ]] || die "the release binary is not at $forma"
 
-step "2/10 Agent scenario over MCP stdio (artefacts in $out)"
+step "2/12 Agent scenario over MCP stdio (artefacts in $out)"
 rm -rf -- "$out"
 mkdir -p -- "$out"
 (cd "$core" && FORMA_ACCEPTANCE_OUT="$out" cargo test -p forma-cli --locked --test mcp_scenario)
@@ -67,10 +72,10 @@ for file in forma-demo.ttf forma-demo.woff2 forma-demo.forma expected.json; do
   [[ -s "$out/$file" ]] || die "the scenario did not write $out/$file"
 done
 
-step "3/10 Export the scenario document as a UFO"
+step "3/12 Export the scenario document as a UFO"
 "$forma" export "$out/forma-demo.forma" --format ufo -o "$out/forma-demo.ufo"
 
-step "4/10 External oracles: OTS, HarfBuzz, fontTools, fontmake parity"
+step "4/12 External oracles: OTS, HarfBuzz, fontTools, fontmake parity"
 # Run from the artefact folder, never from inside the Python environment.
 (cd "$out" && "$python" -I "$repo/tools/oracle/verify_font.py" \
   --ttf "$out/forma-demo.ttf" --expected "$out/expected.json" \
@@ -78,7 +83,7 @@ step "4/10 External oracles: OTS, HarfBuzz, fontTools, fontmake parity"
   --ufo "$out/forma-demo.ufo" --fontmake-parity --work-dir "$out/fontmake") ||
   die "the external oracles rejected the font (see above)"
 
-step "5/10 fontspector (opentype profile)"
+step "5/12 fontspector (opentype profile)"
 if command -v fontspector >/dev/null 2>&1; then
   version="$(fontspector --version)"
   echo "${version%%$'\n'*}"
@@ -92,7 +97,7 @@ else
   echo "fontspector: SKIPPED (not on the PATH; install it with: cargo install fontspector --locked)"
 fi
 
-step "6/10 Milestone 2 scenarios: image to font and the unicase-es font"
+step "6/12 Milestone 2 scenarios: image to font and the unicase-es font"
 (cd "$core" && FORMA_ACCEPTANCE_OUT="$out" cargo test -p forma-cli --locked \
   --test mcp_scenario_hito2 --test unicase_font)
 for file in hito2-specimen.ttf hito2-specimen.woff2 hito2-specimen.forma hito2-expected.json \
@@ -100,7 +105,7 @@ for file in hito2-specimen.ttf hito2-specimen.woff2 hito2-specimen.forma hito2-e
   [[ -s "$out/$file" ]] || die "the milestone 2 tests did not write $out/$file"
 done
 
-step "7/10 External oracles for milestone 2: OTS, HarfBuzz, fontTools, Chrome"
+step "7/12 External oracles for milestone 2: OTS, HarfBuzz, fontTools, Chrome"
 for pair in "hito2-specimen:hito2-expected" "unicase-es:unicase-expected"; do
   font="${pair%%:*}"
   expected="${pair##*:}"
@@ -109,7 +114,7 @@ for pair in "hito2-specimen:hito2-expected" "unicase-es:unicase-expected"; do
     die "the external oracles rejected $font (see above)"
 done
 
-step "8/10 fontspector on the milestone 2 fonts (opentype profile)"
+step "8/12 fontspector on the milestone 2 fonts (opentype profile)"
 if command -v fontspector >/dev/null 2>&1; then
   for font in hito2-specimen unicase-es; do
     (cd "$out" && fontspector --profile opentype --error-code-on fail \
@@ -122,17 +127,32 @@ else
   echo "fontspector: SKIPPED (not on the PATH)"
 fi
 
-step "9/10 Milestone 2.6 scenario: a font ready for apps (artefacts in $out)"
+step "9/12 Milestone 2.6 scenario: a font ready for apps (artefacts in $out)"
 (cd "$core" && FORMA_ACCEPTANCE_OUT="$out" cargo test -p forma-cli --locked \
   --test mcp_scenario_hito2_6)
 for file in hito2-6.ttf hito2-6.woff2 hito2-6-expected.json; do
   [[ -s "$out/$file" ]] || die "the milestone 2.6 scenario did not write $out/$file"
 done
 
-step "10/10 Line height in CoreText, Chrome and HarfBuzz; fontspector universal"
+step "10/12 Line height in CoreText, Chrome and HarfBuzz; fontspector universal"
 (cd "$out" && "$python" -I "$repo/tools/oracle/verify_hito2_6.py" \
   --ttf "$out/hito2-6.ttf" --woff2 "$out/hito2-6.woff2" \
   --expected "$out/hito2-6-expected.json") ||
   die "the milestone 2.6 oracles rejected the font (see above)"
+
+step "11/12 Milestone 3 scenario: Gota Demo and marks by anchors (artefacts in $out)"
+(cd "$core" && FORMA_ACCEPTANCE_OUT="$out" cargo test -p forma-cli --locked \
+  --test mcp_scenario_hito3)
+for file in hito3-gota.ttf hito3-gota.woff2 hito3-gota-expected.json \
+  hito3-latin.ttf hito3-latin-expected.json hito3-proof.html; do
+  [[ -s "$out/$file" ]] || die "the milestone 3 scenario did not write $out/$file"
+done
+
+step "12/12 HarfBuzz marks and substitutions, GDEF, OTS, fontspector opentype"
+(cd "$out" && "$python" -I "$repo/tools/oracle/verify_hito3.py" \
+  --ttf "$out/hito3-gota.ttf" --expected "$out/hito3-gota-expected.json" \
+  --ttf "$out/hito3-latin.ttf" --expected "$out/hito3-latin-expected.json") ||
+  die "the milestone 3 oracles rejected a font (see above)"
+echo "Proof sheet for the owner: $out/hito3-proof.html"
 
 printf '\nACCEPTANCE OK\n'

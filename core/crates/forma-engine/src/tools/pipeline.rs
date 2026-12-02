@@ -1503,6 +1503,11 @@ fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<P
     // Place the anchors of the glyphs the call made (their outlines are
     // new, so the rule's anchors are placed again), of the composites built
     // on them, and of the profile's marks (kept where they are).
+    // `dotlessi` (the base of the accented i) is derived before the anchors,
+    // so that it gets them like every glyph the call makes.
+    if run_compose && default_master && profile != "unicase-es" {
+        derive_dotless_i(&mut steps, master, &mut produced, &mut attention)?;
+    }
     let started = Instant::now();
     if run_anchors {
         let marks: BTreeSet<&str> = compositions(&profile)
@@ -1573,9 +1578,6 @@ fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<P
         let mut composed = 0;
         let mut missing_marks = BTreeSet::new();
         let mut undrawn = Vec::new();
-        if profile != "unicase-es" {
-            derive_dotless_i(&mut steps, master, &mut produced, &mut attention)?;
-        }
         for (accented, base_name, mark, position) in compositions(&profile) {
             let name = forma_validate::charset::glyph_name(u32::from(accented));
             if steps.after.glyph_by_name(&name).is_some()

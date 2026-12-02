@@ -470,6 +470,23 @@ fn a_level_row_stays_level() {
 }
 
 #[test]
+fn marks_floating_at_the_end_of_a_row_do_not_tilt_it() {
+    // A sheet that draws its accents after the capitals of a row, over the
+    // cap line: the short marks must not be read as a baseline rising to the
+    // right (which would sink the letters of the row's right end).
+    let mut img = canvas(1700, 300);
+    bars(&mut img, 8, 60, 100, 0);
+    for i in 0..6 {
+        let x = 1200 + i * 60;
+        rect(&mut img, x, 36, x + 30, 62, ORANGE);
+    }
+    let a = analyze(&img, &TraceOptions::default()).expect("analyzes");
+    assert_eq!(a.rows.len(), 1, "{:?}", a.rows);
+    assert_eq!(a.rows[0].slope, 0.0, "{:?}", a.rows);
+    assert!((a.rows[0].baseline_px - 160.0).abs() < 1.5, "{:?}", a.rows);
+}
+
+#[test]
 fn a_tilde_and_a_split_row_of_punctuation_join_their_rows() {
     // An alphabet sheet: rows of letters (one with a tilde over a letter),
     // then a row of punctuation where some signs rise above the baseline

@@ -190,11 +190,11 @@
     { "name": "Euro", "unicodes": ["U+20AC"], "class": "symbol",
       "needs_design": "the € has no skeleton that keeps a drawing's character: draw it, or trace it from a drawing" },
 
-    { "name": "acutecomb", "unicodes": [], "class": "mark", "width": 0.22, "height": 0.2,
+    { "name": "acutecomb", "unicodes": ["U+0301"], "class": "mark", "width": 0.22, "height": 0.2,
       "strategies": [{ "id": "skeleton", "strokes": [{ "segs": [{ "line": [0.0, 0.0] }, { "line": [1.0, 1.0] }], "w": 0.85 }] }] },
-    { "name": "dieresiscomb", "unicodes": [], "class": "mark", "width": 0.42, "height": 0.14, "stroke_check": false,
+    { "name": "dieresiscomb", "unicodes": ["U+0308"], "class": "mark", "width": 0.42, "height": 0.14, "stroke_check": false,
       "strategies": [{ "id": "skeleton", "dots": [{ "at": [0.0, 0.5] }, { "at": [1.0, 0.5] }] }] },
-    { "name": "tildecomb", "unicodes": [], "class": "mark", "width": 0.46, "height": 0.2,
+    { "name": "tildecomb", "unicodes": ["U+0303"], "class": "mark", "width": 0.46, "height": 0.2,
       "strategies": [{ "id": "skeleton", "strokes": [{ "segs": [
         { "arc": [0.25, 0.3, 0.25, 0.45, 180.0, 0.0] },
         { "arc": [0.75, 0.3, 0.25, 0.45, 180.0, 360.0] } ], "w": 0.75 }] }] }

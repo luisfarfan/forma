@@ -18,7 +18,7 @@
 //! | `compile` | error | the font cannot be compiled; no binary checks run |
 //! | `binary.tables` | error | a required table or a glyph is missing, or an extra glyph is present |
 //! | `binary.cmap` | error | the `cmap` differs from the code points of the model |
-//! | `binary.hmtx` | error | an advance width differs from the model's |
+//! | `binary.hmtx` | error | an advance width differs from the model's (0 for a mark) |
 //! | `binary.notdef` | error | glyph 0 is not `.notdef` |
 //! | `binary.gpos` | error | the model has kerning that reaches the binary but the binary has no `GPOS` |
 //! | `glyph.mixed_contours_components` | warning | an exported glyph layer has both contours and components |

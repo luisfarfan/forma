@@ -670,3 +670,29 @@ fn side_by_side_dots_keep_a_dot_apart_and_quotes_repeat_the_quote() {
     assert_eq!(made["quotedbl"].strategy, "derive:quotesingle");
     assert_eq!(made["quotedbl"].sources, vec!["quotesingle", "quotesingle"]);
 }
+
+#[test]
+fn combining_marks_carry_their_code_points() {
+    // Milestone 3: a mark typed after its letter (`n` + U+0301) must reach
+    // the mark's glyph, so every mark recipe encodes its combining code point.
+    let expected = [
+        ("gravecomb", "U+0300"),
+        ("acutecomb", "U+0301"),
+        ("circumflexcomb", "U+0302"),
+        ("tildecomb", "U+0303"),
+        ("dieresiscomb", "U+0308"),
+        ("ringcomb", "U+030A"),
+        ("caroncomb", "U+030C"),
+        ("cedillacomb", "U+0327"),
+    ];
+    for profile in ["unicase-es", "latin-es-en", "latin-west"] {
+        let book = forma_synth::book_for(profile)
+            .expect("parses")
+            .expect("known profile");
+        for (name, code) in expected {
+            if let Some(recipe) = book.get(name) {
+                assert_eq!(recipe.unicodes, [code], "{profile}: {name}");
+            }
+        }
+    }
+}

@@ -138,8 +138,9 @@ impl Row {
     }
 }
 
-/// The slope of a row's lines: the median slope between pairs of its
-/// pieces' bottoms (Theil–Sen: descenders and dots are outvoted); `0` with
+/// The slope of a row's lines: the median slope between pairs of the bottoms
+/// of its pieces at least half the typical height (Theil–Sen: descenders are
+/// outvoted, marks and dots left out); `0` with
 /// fewer than [`SLOPE_MIN_PIECES`] pieces, beyond [`MAX_ROW_SLOPE`], or
 /// when the drop across the row is within what overshoots explain.
 fn row_slope(pieces: &[Piece]) -> f64 {
@@ -148,6 +149,12 @@ fn row_slope(pieces: &[Piece]) -> f64 {
     let mut largest: Vec<&Piece> = pieces.iter().collect();
     largest.sort_by_key(|p| std::cmp::Reverse((p.area, p.x0, p.y0)));
     largest.truncate(SLOPE_PIECES);
+    // Only full letters carry the lines: short pieces (accents drawn over
+    // the cap line, dots, dashes) would vote for a tilt that is not there
+    // when they gather at one end of the row.
+    let mut tall: Vec<f64> = largest.iter().map(|p| p.bottom - p.top).collect();
+    let typical = median(&mut tall);
+    largest.retain(|p| p.bottom - p.top >= typical * SLOPE_MIN_HEIGHT);
     let points: Vec<(f64, f64)> = largest
         .iter()
         .map(|p| ((f64::from(p.x0) + f64::from(p.x1)) / 2.0, p.bottom))
@@ -319,6 +326,9 @@ fn find(parent: &mut [usize], mut i: usize) -> usize {
 
 /// The fewest pieces a row's slope is measured on.
 const SLOPE_MIN_PIECES: usize = 5;
+/// The share of the row's median piece height a piece needs to count in the
+/// row's slope.
+const SLOPE_MIN_HEIGHT: f64 = 0.5;
 /// A row is tilted only if its baseline drops at least this share of the
 /// cap height from end to end.
 const TILT_MIN_CAPS: f64 = 0.06;

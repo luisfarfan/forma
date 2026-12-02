@@ -50,7 +50,8 @@ const GPOS: &str = "binary.gpos";
 ///   glyphs, each to its own glyph (glyphs are matched by name, through
 ///   `post`);
 /// - `binary.hmtx`: the advance width of each glyph is the advance width of
-///   its default master layer, rounded with [`f64::round`];
+///   its default master layer, rounded with [`f64::round`], and 0 for a
+///   combining mark (a glyph with an `_x` anchor), as the export writes it;
 /// - `binary.notdef`: glyph 0 is `.notdef`.
 ///
 /// - `binary.gpos`: when the model has kerning that reaches the binary (a pair
@@ -310,6 +311,9 @@ fn check_hmtx(
     let Some(master) = font.masters.first().map(|master| master.id) else {
         return;
     };
+    // The export zeroes the advance of a combining mark (the mark feature
+    // places it), so the binary holds 0 for every mark.
+    let categories = forma_features::categories(font);
 
     for glyph in exported_glyphs(font) {
         // A glyph that is not in the binary has been reported already, and a
@@ -318,7 +322,11 @@ fn check_hmtx(
         else {
             continue;
         };
-        let expected = layer.advance_width.round();
+        let expected = if categories.get(&glyph.name) == Some(&forma_features::Category::Mark) {
+            0.0
+        } else {
+            layer.advance_width.round()
+        };
         match hmtx.advance(GlyphId::new(gid)) {
             Some(advance) if f64::from(advance) == expected => {}
             Some(advance) => findings.push(error_finding(

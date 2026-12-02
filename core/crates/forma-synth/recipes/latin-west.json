@@ -3,7 +3,7 @@
   "glyphs": [
     {
       "name": "gravecomb",
-      "unicodes": [],
+      "unicodes": ["U+0300"],
       "class": "mark",
       "width": 0.22,
       "height": 0.2,
@@ -34,7 +34,7 @@
     },
     {
       "name": "circumflexcomb",
-      "unicodes": [],
+      "unicodes": ["U+0302"],
       "class": "mark",
       "width": 0.42,
       "height": 0.22,
@@ -71,7 +71,7 @@
     },
     {
       "name": "caroncomb",
-      "unicodes": [],
+      "unicodes": ["U+030C"],
       "class": "mark",
       "width": 0.42,
       "height": 0.22,
@@ -108,7 +108,7 @@
     },
     {
       "name": "ringcomb",
-      "unicodes": [],
+      "unicodes": ["U+030A"],
       "class": "mark",
       "width": 0.32,
       "height": 0.3,
@@ -135,7 +135,7 @@
     },
     {
       "name": "cedillacomb",
-      "unicodes": [],
+      "unicodes": ["U+0327"],
       "class": "mark",
       "needs_design": "the cedilla hangs below the letter, where a mark recipe cannot place it: draw it, or trace it from a drawing"
     }

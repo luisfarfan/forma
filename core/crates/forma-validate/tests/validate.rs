@@ -828,3 +828,29 @@ fn validate_errors_when_gpos_missing() {
         "{findings:#?}"
     );
 }
+
+#[test]
+fn a_combining_mark_exports_with_zero_advance_and_validates_cleanly() {
+    let mut font = clean_font();
+    // A mark drawn with room of its own: the export zeroes its advance (the
+    // mark feature places it), and the binary check must expect that.
+    add_glyph(
+        &mut font,
+        "acutecomb",
+        &[0x301],
+        361.0,
+        vec![clean_rect(0, 50, 600, 250, 700)],
+    );
+    let mark = id_of(&font, "acutecomb");
+    default_layer(&mut font, mark, |layer| {
+        layer.anchors = vec![forma_model::Anchor {
+            name: "_top".into(),
+            x: 150.0,
+            y: 560.0,
+        }];
+    });
+    let report = validate(&font);
+    assert!(report.compiled);
+    assert_eq!(named(&report, "binary.hmtx"), Vec::<&Finding>::new());
+    assert_eq!(count(&report, Severity::Error), 0, "{:#?}", report.findings);
+}

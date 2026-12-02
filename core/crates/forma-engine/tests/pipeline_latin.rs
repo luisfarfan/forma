@@ -135,6 +135,21 @@ fn latin_profile_composes_lowercase_accents() {
         "{dotless}"
     );
     assert_eq!(dotless["unicodes"], json!([0x131]));
+    // dotlessi is made by the call, so it gets its anchors before composing,
+    // and iacute is composed on them and carries the mark's `top`.
+    let names = |g: &Value| -> Vec<String> {
+        g["anchors"]
+            .as_array()
+            .map(|list| {
+                list.iter()
+                    .map(|a| a["name"].as_str().expect("name").to_owned())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    assert!(names(&dotless).contains(&"top".to_owned()), "{dotless}");
+    let iacute = glyph(&mut engine, &doc, "iacute");
+    assert!(names(&iacute).contains(&"top".to_owned()), "{iacute}");
 }
 
 #[test]

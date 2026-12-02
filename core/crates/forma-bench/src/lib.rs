@@ -16,6 +16,7 @@ pub mod degrade;
 pub mod det;
 pub mod error;
 pub mod hard_cases;
+pub mod liquid;
 pub mod metrics;
 pub mod modec;
 pub mod organic;
