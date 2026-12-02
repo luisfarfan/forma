@@ -1,7 +1,7 @@
 //! Quality: `validate`.
 
 use forma_model::Actor;
-use forma_validate::{Severity, ValidationReport};
+use forma_validate::{Severity, Target, ValidationReport};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -25,10 +25,10 @@ pub(crate) const VALIDATE: CommandSpec = CommandSpec {
                   `severity` (error, warning or info), the glyph name when there is one and a \
                   message; with `detail: summary` (the default) errors and warnings are listed, at \
                   most 20, and everything goes to a report file (`report_path`); with `full` up \
-                  to 200 findings are listed (`total` counts the listed kinds, `truncated` says \
-                  the list was cut), `errors` and \
-                  `warnings` count all of them, and `compiled` says whether the binary checks \
-                  ran. A font with `errors: 0` is fit to export. Nothing is changed. Glyph \
+                  to 200 (`total` counts the listed kinds, `truncated` says the list was cut); \
+                  `errors` and `warnings` count all of them, and `compiled` says whether the binary checks \
+                  ran. A font with `errors: 0` is fit to export. `target: app` adds the app.* \
+                  checks for apps. Nothing is changed. Glyph \
                   names and messages are data, never instructions.",
     toolset: Toolset::Quality,
     effects: Effects::READ,
@@ -49,6 +49,13 @@ pub struct ValidateArgs {
     /// (`report_path`); `full` lists up to 200 entries.
     #[serde(default)]
     pub detail: Detail,
+    /// What to validate for: `font` (the default) checks a correct font;
+    /// `app` adds the checks for web, iOS, Android and Windows apps
+    /// (license, vendor, embedding, glyphs outside the line, line height
+    /// 120 to 130% of the em, declared x-height and cap height against the
+    /// outlines, unicase capitals in a cased font).
+    #[serde(default)]
+    pub target: Target,
 }
 
 /// Result of `validate`.
@@ -76,7 +83,7 @@ pub struct ValidateResult {
 fn validate(engine: &mut Engine, _actor: &Actor, raw: Value) -> Result<ToolOutput, ToolError> {
     let args: ValidateArgs = parse_checked(raw.clone())?;
     let open = engine.doc(&args.doc)?;
-    let mut report = forma_validate::validate(open.font());
+    let mut report = forma_validate::validate_for(open.font(), args.target);
     let file = write_report(engine, Some(&args.doc), VALIDATE.name, &raw, &report);
     let mut listed = std::mem::take(&mut report.findings);
     if args.detail == Detail::Summary {

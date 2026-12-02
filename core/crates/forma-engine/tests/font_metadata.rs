@@ -193,3 +193,46 @@ fn metadata_change_is_undoable() {
     assert!(got.get("license").is_none_or(Value::is_null));
     assert_eq!(got["family_name"], json!("Test"));
 }
+
+#[test]
+fn validate_target_app_adds_the_app_checks() {
+    let mut engine = engine();
+    let doc = new_doc(&mut engine);
+    let checks = |report: &Value| -> Vec<String> {
+        report["report"]["findings"]
+            .as_array()
+            .expect("findings")
+            .iter()
+            .map(|f| f["check"].as_str().expect("check").to_owned())
+            .collect()
+    };
+    let plain = ok(&mut engine, "validate", json!({ "doc": doc }));
+    assert!(!checks(&plain).iter().any(|c| c.starts_with("app.")));
+    let app = ok(
+        &mut engine,
+        "validate",
+        json!({ "doc": doc, "target": "app" }),
+    );
+    let app_checks = checks(&app);
+    assert!(
+        app_checks.contains(&"app.license_missing".to_owned()),
+        "{app_checks:?}"
+    );
+    assert!(
+        app_checks.contains(&"app.line_height_tight".to_owned()),
+        "{app_checks:?}"
+    );
+    set(
+        &mut engine,
+        &doc,
+        0,
+        json!({ "license_preset": "ofl-1.1", "vendor_id": "FRMA" }),
+    )
+    .expect("set");
+    let app = ok(
+        &mut engine,
+        "validate",
+        json!({ "doc": doc, "target": "app" }),
+    );
+    assert!(!checks(&app).contains(&"app.license_missing".to_owned()));
+}

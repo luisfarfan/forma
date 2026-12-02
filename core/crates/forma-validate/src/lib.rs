@@ -24,12 +24,29 @@
 //! | `glyph.mixed_contours_components` | warning | an exported glyph layer has both contours and components |
 //! | `kerning.unexported_reference` | warning | a kerning pair or group uses a glyph that is not exported |
 //!
+//! With [`Target::App`], [`validate_for`] adds what a font needs to work the
+//! same in web, iOS, Android and Windows apps (ADR 0012):
+//!
+//! | Check id | Severity | What it reports |
+//! | --- | --- | --- |
+//! | `app.license_missing` | warning | no license (name ID 13) |
+//! | `app.vendor_missing` | warning | no vendor id (OS/2 achVendID) |
+//! | `app.embedding_restricted` | warning | embedding is `preview_print` or `restricted` |
+//! | `app.glyph_above_line` | error | a letter or digit reaches above the ascender |
+//! | `app.glyph_below_line` | error | a letter or digit reaches below the descender |
+//! | `app.line_height_loose` | warning | ascender + \|descender\| is more than 130% of the em |
+//! | `app.line_height_tight` | warning | ascender + \|descender\| is less than 120% of the em |
+//! | `app.xheight_mismatch` | warning | the declared x-height is more than 2% of the em from `x` (else `z`, `v`) |
+//! | `app.capheight_mismatch` | warning | the declared cap height is more than 2% of the em from `H` (else `I`, `E`) |
+//! | `app.unicase_in_cased_font` | warning | a capital also answers for its lowercase in a font with lowercase glyphs |
+//!
 //! The geometry kinds that are errors are `open_contour`, `wrong_direction`
 //! and `invalid_contour`; the others (`duplicate_points`, `tiny_segment`,
 //! `off_grid`, `missing_extrema`) are warnings.
 
 #![forbid(unsafe_code)]
 
+mod app_checks;
 mod binary_checks;
 pub mod charset;
 mod model_checks;
@@ -133,6 +150,34 @@ impl ValidationReport {
             findings,
             compiled,
         }
+    }
+}
+
+/// What a font is validated for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Target {
+    /// A correct font: the model and the binary it compiles to.
+    #[default]
+    Font,
+    /// A font for apps: the `font` checks plus license, embedding and the
+    /// vertical metrics rule (the `app.*` checks).
+    App,
+}
+
+/// Validates `font` for `target`: [`validate`], plus the `app.*` checks for
+/// [`Target::App`] when the model invariants hold.
+#[must_use]
+pub fn validate_for(font: &Font, target: Target) -> ValidationReport {
+    let report = validate(font);
+    match target {
+        Target::App if report.findings.iter().all(|f| f.check != "invariants") => {
+            let mut findings = report.findings;
+            findings.extend(app_checks::check_app(font));
+            ValidationReport::new(findings, report.compiled)
+        }
+        _ => report,
     }
 }
 
