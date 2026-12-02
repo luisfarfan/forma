@@ -40,3 +40,6 @@ base64 = { workspace = true }
 read-fonts = { workspace = true }
 # Decodes the preview PNG (the same decoder forma-render's tests use).
 vello_cpu = { workspace = true }
+# The milestone 2.6 scenario draws its mixed-case sheet from an OFL font of
+# the benchmark corpus (development only, never published).
+forma-bench = { path = "../forma-bench" }
