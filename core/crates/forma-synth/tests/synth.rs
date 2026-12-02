@@ -204,7 +204,7 @@ fn all_names(book: &RecipeBook) -> Vec<String> {
 #[test]
 fn recipes_parse_and_reuse_only_earlier_glyphs() {
     let book = book();
-    assert_eq!(book.version, 1);
+    assert_eq!(book.version, 2);
     assert!(book.glyphs.len() >= 50, "{}", book.glyphs.len());
     let bad = RecipeBook::parse(
         r#"{"version":1,"glyphs":[
@@ -624,4 +624,43 @@ fn synthesized_signs_pass_the_selftest() {
     assert!(degree.y0 > 400.0, "{degree:?}");
     let tilde = bbox(&made["asciitilde"].paths).unwrap_or_else(|| panic!("asciitilde"));
     assert!(tilde.y0 > 200.0 && tilde.y1 < 500.0, "{tilde:?}");
+}
+
+#[test]
+fn side_by_side_dots_keep_a_dot_apart_and_quotes_repeat_the_quote() {
+    let font = monoline();
+    let master = font.default_master().id;
+    let kit = StyleKit::extract(&font, master, None).unwrap_or_else(|e| panic!("{e}"));
+    let book = book();
+    let wanted: Vec<String> = ["quotesingle", "quotedbl", "dieresiscomb"]
+        .iter()
+        .map(|n| (*n).to_owned())
+        .collect();
+    let out =
+        synthesize(&font, &kit, &book, &wanted, MIN_STYLE_SCORE).unwrap_or_else(|e| panic!("{e}"));
+    let made: BTreeMap<&str, &forma_synth::Made> = out
+        .iter()
+        .filter_map(|o| match o {
+            Outcome::Made(m) => Some((m.name.as_str(), m)),
+            _ => None,
+        })
+        .collect();
+    // The two dots of a dieresis are at least one dot apart.
+    let dieresis = made["dieresiscomb"];
+    let boxes: Vec<_> = dieresis
+        .paths
+        .iter()
+        .filter_map(|p| bbox(std::slice::from_ref(p)))
+        .collect();
+    assert_eq!(boxes.len(), 2, "{boxes:?}");
+    let (left, right) = if boxes[0].x0 < boxes[1].x0 {
+        (boxes[0], boxes[1])
+    } else {
+        (boxes[1], boxes[0])
+    };
+    let gap = right.x0 - left.x1;
+    assert!(gap >= left.width() - 1.0, "gap {gap}, dot {}", left.width());
+    // The double quote is the font's single quote, twice.
+    assert_eq!(made["quotedbl"].strategy, "derive:quotesingle");
+    assert_eq!(made["quotedbl"].sources, vec!["quotesingle", "quotesingle"]);
 }

@@ -5952,6 +5952,21 @@ Turn the image of an alphabet (PNG/JPEG in an allowed folder) into glyphs of `do
       "format": "uuid",
       "type": "string"
     },
+    "Mode": {
+      "description": "What `font_from_image` does with the glyphs a document already has.",
+      "oneOf": [
+        {
+          "const": "replace",
+          "description": "Trace the sheet's glyphs; those the document has are traced again\n(the default).",
+          "type": "string"
+        },
+        {
+          "const": "add",
+          "description": "Add the sheet's glyphs and touch no other: a glyph the document\nalready has is an error.",
+          "type": "string"
+        }
+      ]
+    },
     "PageLang": {
       "description": "The language of the page `stages.export.html` writes.",
       "oneOf": [
@@ -5986,6 +6001,11 @@ Turn the image of an alphabet (PNG/JPEG in an allowed folder) into glyphs of `do
             }
           ],
           "description": "Export after the change."
+        },
+        "fit_metrics": {
+          "default": true,
+          "description": "Fit the master's ascender and descender to the outlines (see\nmetrics_fit).",
+          "type": "boolean"
         },
         "kern": {
           "default": true,
@@ -6101,6 +6121,11 @@ Turn the image of an alphabet (PNG/JPEG in an allowed folder) into glyphs of `do
       "default": null,
       "description": "The master to draw; the default master when omitted."
     },
+    "mode": {
+      "$ref": "#/$defs/Mode",
+      "default": "replace",
+      "description": "`replace` (default: glyphs the document has are traced again) or\n`add` (only new glyphs; one the document has is an error). In both,\na lowercase code point a capital also holds (a unicase font) moves to\nthe new lowercase glyph."
+    },
     "path": {
       "description": "The image file (PNG or JPEG) inside an allowed folder.",
       "type": "string"
@@ -6108,6 +6133,15 @@ Turn the image of an alphabet (PNG/JPEG in an allowed folder) into glyphs of `do
     "profile": {
       "default": null,
       "description": "The character set profile: `unicase-es` (a capital also encodes its\nlowercase), `latin-es-en` or `latin-west` (lowercase accents composed\non the lowercase, `í` on a `dotlessi` derived from `i`). When omitted:\n`latin-es-en` if the layout or the document has a lowercase letter,\nelse `unicase-es`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "source_label": {
+      "default": null,
+      "description": "Where the image came from, in the person's words (\"imagen generada\npor IA\", \"escaneo de 1920\"), up to 200 characters: recorded in each\ntraced glyph's provenance. A sheet labeled as made by AI (`IA`/`AI`)\nwaits for a look, glyph by glyph; under the `auto` policy any\nlabeled sheet does.",
+      "maxLength": 200,
       "type": [
         "string",
         "null"

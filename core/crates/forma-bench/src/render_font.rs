@@ -133,6 +133,18 @@ pub fn units_per_em(bytes: &[u8]) -> Result<f64, BenchError> {
 ///
 /// [`BenchError::Font`] for an unknown font or a missing glyph.
 pub fn alphabet_scene(key: &str, cap_px: u32) -> Result<Scene, BenchError> {
+    rows_scene(key, cap_px, &ALPHABET_ROWS)
+}
+
+/// The scene of the characters `rows` of font `key`, one row of the image
+/// each, with capitals `cap_px` tall (the scale is the font's `H`): every
+/// glyph keeps the font's own proportions, so lowercase rows show the
+/// font's x-height.
+///
+/// # Errors
+///
+/// [`BenchError::Font`] for an unknown font or a missing glyph.
+pub fn rows_scene(key: &str, cap_px: u32, rows: &[&str]) -> Result<Scene, BenchError> {
     let bytes = font_bytes(key).ok_or_else(|| BenchError::Unknown(format!("font {key:?}")))?;
     let cap = f64::from(cap_px);
     let h_box = outline(bytes, 'H')?.path.bounding_box();
@@ -142,7 +154,7 @@ pub fn alphabet_scene(key: &str, cap_px: u32) -> Result<Scene, BenchError> {
 
     let mut glyphs = Vec::new();
     let mut max_row = 0.0_f64;
-    for (r, row) in ALPHABET_ROWS.iter().enumerate() {
+    for (r, row) in rows.iter().enumerate() {
         let baseline = margin + cap * 1.2 + ROW_PITCH * cap * r as f64;
         let mut pen = margin;
         for ch in row.chars() {
@@ -161,9 +173,9 @@ pub fn alphabet_scene(key: &str, cap_px: u32) -> Result<Scene, BenchError> {
     }
     let width = (max_row + margin).ceil() as u32;
     let height =
-        (margin * 2.0 + cap * 1.2 + ROW_PITCH * cap * (ALPHABET_ROWS.len() - 1) as f64 + 0.4 * cap)
+        (margin * 2.0 + cap * 1.2 + ROW_PITCH * cap * (rows.len().max(1) - 1) as f64 + 0.4 * cap)
             .ceil() as u32;
-    let layout = ALPHABET_ROWS.iter().map(|r| (*r).to_owned()).collect();
+    let layout = rows.iter().map(|r| (*r).to_owned()).collect();
     let mut scene = Scene::new(width, height, layout);
     scene.glyphs = glyphs;
     scene.font_scale = Some((scale, cap));

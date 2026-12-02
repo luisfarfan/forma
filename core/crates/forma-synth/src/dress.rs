@@ -41,6 +41,8 @@ const STRAY_MARGIN_STROKES: f64 = 0.5;
 /// A mark's box is at least this many stroke widths (or ball widths) on
 /// each side.
 const MARK_MIN_STROKES: f64 = 2.0;
+/// Dots side by side (a dieresis) are at least this many dots apart.
+const DOTS_APART: f64 = 1.0;
 /// A dot is at least this many stroke widths across...
 const DOT_MIN: f64 = 1.24;
 /// The cubic handle length of a quarter ellipse, as a fraction of a radius.
@@ -483,6 +485,20 @@ fn dress(
         let least = MARK_MIN_STROKES * kit.stroke * reach_ratio;
         frame.ink_width = frame.ink_width.max(least);
         frame.height = frame.height.max(least);
+    }
+    // Dots side by side keep a dot between them, however heavy the font:
+    // a dot of diameter `d` centred at `x` of the box sits at
+    // `d / 2 + x (width − d)`, so two at `x1`, `x2` leave a gap of
+    // `|x1 − x2| (width − d) − d`.
+    for (i, a) in strategy.dots.iter().enumerate() {
+        for b in &strategy.dots[i + 1..] {
+            let across = (a.at[0] - b.at[0]).abs();
+            if across <= f64::EPSILON || (a.at[1] - b.at[1]).abs() > f64::EPSILON {
+                continue;
+            }
+            let d = 2.0 * dot_radius(kit, a.r.max(b.r));
+            frame.ink_width = frame.ink_width.max(d + (1.0 + DOTS_APART) * d / across);
+        }
     }
     let flat = !hairline && kit.flat_ends();
     let cap = if flat { Cap::Flat } else { Cap::Round };

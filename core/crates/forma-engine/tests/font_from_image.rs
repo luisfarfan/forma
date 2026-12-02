@@ -108,6 +108,7 @@ fn s_end_to_end_auto_policy() {
             "compose",
             "space",
             "kern",
+            "fit_metrics",
             "check_collisions",
             "charset",
             "validate"

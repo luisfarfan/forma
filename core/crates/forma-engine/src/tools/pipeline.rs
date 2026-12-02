@@ -265,6 +265,10 @@ pub struct Stages {
     /// glyphs stay).
     #[serde(default = "yes")]
     pub kern: bool,
+    /// Fit the master's ascender and descender to the outlines (see
+    /// metrics_fit).
+    #[serde(default = "yes")]
+    pub fit_metrics: bool,
     /// Export after the change.
     #[serde(default)]
     pub export: Option<ExportStage>,
@@ -277,9 +281,24 @@ impl Default for Stages {
             compose: true,
             space: true,
             kern: true,
+            fit_metrics: true,
             export: None,
         }
     }
+}
+
+/// What `font_from_image` does with the glyphs a document already has.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Mode {
+    /// Trace the sheet's glyphs; those the document has are traced again
+    /// (the default).
+    #[default]
+    Replace,
+    /// Add the sheet's glyphs and touch no other: a glyph the document
+    /// already has is an error.
+    Add,
 }
 
 /// Arguments of `font_from_image`.
@@ -318,6 +337,20 @@ pub struct FontFromImageOpArgs {
     #[serde(default)]
     #[schemars(range(min = 0.3, max = 0.7))]
     pub isoline: Option<f64>,
+    /// `replace` (default: glyphs the document has are traced again) or
+    /// `add` (only new glyphs; one the document has is an error). In both,
+    /// a lowercase code point a capital also holds (a unicase font) moves to
+    /// the new lowercase glyph.
+    #[serde(default)]
+    pub mode: Mode,
+    /// Where the image came from, in the person's words ("imagen generada
+    /// por IA", "escaneo de 1920"), up to 200 characters: recorded in each
+    /// traced glyph's provenance. A sheet labeled as made by AI (`IA`/`AI`)
+    /// waits for a look, glyph by glyph; under the `auto` policy any
+    /// labeled sheet does.
+    #[serde(default)]
+    #[schemars(length(max = 200))]
+    pub source_label: Option<String>,
     /// Which stages run after tracing.
     #[serde(default)]
     pub stages: Stages,
@@ -557,6 +590,191 @@ fn match_layout(
     Ok(out)
 }
 
+/// The capitals with a flat top: they give a row's cap line.
+const CAP_REFERENCE: &str = "EFHILTZ";
+/// The lowercase without ascender, descender or dot: they give a row's
+/// x-height line.
+const X_REFERENCE: &str = "acemnorsuvwxz";
+/// The span a scale is written over (any positive value gives the same
+/// scale).
+const SCALE_SPAN_PX: f64 = 100.0;
+/// The longest `source_label`, in characters.
+const MAX_SOURCE_LABEL: usize = 200;
+
+/// How the rows of a sheet with lowercase are scaled.
+struct SheetScales {
+    /// One per row that can be scaled.
+    rows: Vec<forma_trace::RowScale>,
+    /// The x-height the sheet's lowercase measure, in font units, when it
+    /// also has capitals to scale from.
+    x_height: Option<f64>,
+    /// Rows of letters that cannot be scaled: lowercase without an x-height
+    /// letter and no other row to take the scale from.
+    unscalable: BTreeSet<usize>,
+}
+
+fn median_of(mut values: Vec<f64>) -> Option<f64> {
+    if values.is_empty() {
+        return None;
+    }
+    values.sort_by(f64::total_cmp);
+    Some(values[values.len() / 2])
+}
+
+/// The scales of a sheet by letter class (spec §5.4): capitals with a flat
+/// top give the cap line, lowercase without ascender, descender or dot the
+/// x-height line. With capitals, every row takes their scale (its own, or
+/// the sheet's when it has none), so the lowercase keep their drawn
+/// proportion and their x-height is measured; with lowercase only, the
+/// x-height line is scaled to `x_units`. `None` when the sheet has no
+/// lowercase: it is scaled by its cap height as before.
+fn sheet_scales(
+    analysis: &forma_trace::Analysis,
+    matched: &[(Vec<usize>, char)],
+    cap_units: f64,
+    x_units: f64,
+) -> Option<SheetScales> {
+    let mut caps: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
+    let mut xs: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
+    let mut lower_rows = BTreeSet::new();
+    let mut letter_rows = BTreeSet::new();
+    for (group, ch) in matched {
+        let Some(row) = group
+            .first()
+            .and_then(|&i| analysis.candidates.get(i))
+            .map(|c| c.row)
+        else {
+            continue;
+        };
+        if let [only] = group.as_slice() {
+            if CAP_REFERENCE.contains(*ch) {
+                caps.entry(row).or_default().push(*only);
+            }
+            if X_REFERENCE.contains(*ch) {
+                xs.entry(row).or_default().push(*only);
+            }
+        }
+        if ch.is_lowercase() {
+            lower_rows.insert(row);
+        }
+        if ch.is_alphabetic() {
+            letter_rows.insert(row);
+        }
+    }
+    if lower_rows.is_empty() {
+        return None;
+    }
+    // Font units per pixel, by row.
+    let mut per_row = std::collections::BTreeMap::new();
+    for (&row, refs) in &caps {
+        let Some(r) = analysis.rows.get(row) else {
+            continue;
+        };
+        // A row of capitals only has its cap line measured on the mask; in
+        // a mixed row the reference capitals' boxes give it.
+        let line = if lower_rows.contains(&row) {
+            forma_trace::measure_line(analysis, refs).map(|(top, _)| top)
+        } else {
+            Some(r.cap_px)
+        };
+        if let Some(line) = line {
+            let height = r.baseline_px - line;
+            if height.is_finite() && height > 0.0 {
+                per_row.insert(row, cap_units / height);
+            }
+        }
+    }
+    let mut x_height = None;
+    let sheet = if let Some(k) = median_of(per_row.values().copied().collect()) {
+        let measured: Vec<f64> = xs
+            .iter()
+            .filter_map(|(row, refs)| {
+                let k = per_row.get(row).copied().unwrap_or(k);
+                forma_trace::measure_line(analysis, refs).map(|(top, bottom)| (bottom - top) * k)
+            })
+            .collect();
+        x_height = median_of(measured);
+        Some(k)
+    } else {
+        for (&row, refs) in &xs {
+            if let Some((top, bottom)) = forma_trace::measure_line(analysis, refs) {
+                let height = bottom - top;
+                if height.is_finite() && height > 0.0 {
+                    per_row.insert(row, x_units / height);
+                }
+            }
+        }
+        median_of(per_row.values().copied().collect())
+    };
+    let mut rows = Vec::new();
+    let mut unscalable = BTreeSet::new();
+    for r in &analysis.rows {
+        let k = match (per_row.get(&r.index), sheet) {
+            (Some(&k), _) | (None, Some(k)) => k,
+            (None, None) if letter_rows.contains(&r.index) => {
+                unscalable.insert(r.index);
+                continue;
+            }
+            // A row without letters is scaled by its own height, as before.
+            (None, None) => {
+                let height = r.baseline_px - r.cap_px;
+                if !(height.is_finite() && height > 0.0) {
+                    continue;
+                }
+                cap_units / height
+            }
+        };
+        rows.push(forma_trace::RowScale {
+            row: r.index,
+            line_px: r.baseline_px - SCALE_SPAN_PX,
+            baseline_px: r.baseline_px,
+            units: k * SCALE_SPAN_PX,
+        });
+    }
+    Some(SheetScales {
+        rows,
+        x_height,
+        unscalable,
+    })
+}
+
+/// The command that takes `code` from the glyph of `font` (other than
+/// `keep`) holding it as an extra code point (a unicase capital's
+/// lowercase), so that `keep` can have it; `None` when no glyph holds it
+/// that way.
+fn release_code(font: &Font, code: u32, keep: &str) -> Option<(String, Command)> {
+    let holder = font
+        .glyphs
+        .values()
+        .find(|g| g.name != keep && g.unicodes.contains(&code))?;
+    if holder.unicodes.first() == Some(&code) {
+        return None;
+    }
+    let unicodes: Vec<u32> = holder
+        .unicodes
+        .iter()
+        .copied()
+        .filter(|&c| c != code)
+        .collect();
+    Some((
+        holder.name.clone(),
+        Command::UpdateGlyph {
+            glyph: GlyphRef::Name(holder.name.clone()),
+            name: None,
+            unicodes: Some(unicodes),
+            export: None,
+        },
+    ))
+}
+
+/// Whether a source label says the image was made by AI: a word `IA` or
+/// `AI`, in any case.
+fn labeled_ai(label: &str) -> bool {
+    label
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|word| word.eq_ignore_ascii_case("ia") || word.eq_ignore_ascii_case("ai"))
+}
+
 /// Whether the glyph `name` of `font` has ink in `master`.
 fn has_ink(font: &Font, name: &str, master: MasterId) -> Result<bool, ToolError> {
     let Some(glyph) = font.glyph_by_name(name) else {
@@ -640,6 +858,16 @@ fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<P
         opts.isoline = level;
     }
     let master = find_master(font, op.master)?;
+    let source_label = match op.source_label.as_deref().map(str::trim) {
+        Some(label) if label.chars().count() > MAX_SOURCE_LABEL => {
+            return Err(ToolError::invalid_argument(format!(
+                "`source_label` has {} characters; the limit is {MAX_SOURCE_LABEL}",
+                label.chars().count()
+            )));
+        }
+        Some("") | None => None,
+        Some(label) => Some(label.to_owned()),
+    };
     let mut stages = Vec::new();
     let mut attention = Vec::new();
 
@@ -648,7 +876,33 @@ fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<P
     let (image, sha) = read_image_hashed(engine, &op.path)?;
     let analysis = forma_trace::analyze(&image, &opts).map_err(from_trace_error)?;
     let stroke = forma_trace::typical_stroke_px(&image, &opts).map_err(from_trace_error)?;
-    let matched = match_layout(&analysis, op, stroke, &mut attention)?;
+    let mut matched = match_layout(&analysis, op, stroke, &mut attention)?;
+    let cap = cap_height(font, master)?;
+    let x_units = font
+        .masters
+        .iter()
+        .find(|m| m.id == master)
+        .map_or(cap * 5.0 / 7.0, |m| m.metrics.x_height);
+    let scales = sheet_scales(&analysis, &matched, cap, x_units);
+    if let Some(scales) = scales.as_ref().filter(|s| !s.unscalable.is_empty()) {
+        matched.retain(|(group, _)| {
+            group
+                .first()
+                .and_then(|&i| analysis.candidates.get(i))
+                .is_none_or(|c| !scales.unscalable.contains(&c.row))
+        });
+        for &row in &scales.unscalable {
+            attention.push(AttentionItem {
+                kind: "row_unscalable".into(),
+                glyph: None,
+                row: Some(row),
+                reason: format!(
+                    "row {row} was not traced: its lowercase have no x-height letter ({X_REFERENCE}) \
+                     to scale from and the sheet has no capitals; add one to the row"
+                ),
+            });
+        }
+    }
     if matched.is_empty() {
         return Err(ToolError::invalid_argument(
             "no row of the image matches the layout: nothing to trace",
@@ -659,6 +913,27 @@ fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<P
     let mut assignments = Vec::with_capacity(matched.len());
     let primaries: BTreeSet<u32> = matched.iter().map(|(_, ch)| u32::from(*ch)).collect();
     let mut unicase_skipped = Vec::new();
+    // Code points to take from a unicase capital: (code, new glyph).
+    let mut released: Vec<(u32, String)> = Vec::new();
+    if op.mode == Mode::Add {
+        let existing: Vec<String> = matched
+            .iter()
+            .map(|(_, ch)| forma_validate::charset::glyph_name(u32::from(*ch)))
+            .filter(|name| font.glyph_by_name(name).is_some())
+            .collect();
+        if !existing.is_empty() {
+            return Err(ToolError::invalid_argument(format!(
+                "`mode: add` adds new glyphs only, and the document already has {}: leave them \
+                 out of the layout, or use `mode: replace` to trace them again",
+                existing.join(", ")
+            ))
+            .with_details(json!({ "existing": existing })));
+        }
+    }
+    let traced_names: BTreeSet<String> = matched
+        .iter()
+        .map(|(_, ch)| forma_validate::charset::glyph_name(u32::from(*ch)))
+        .collect();
     for (group, ch) in &matched {
         let cp = u32::from(*ch);
         let name = forma_validate::charset::glyph_name(cp);
@@ -677,10 +952,22 @@ fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<P
         // the document has it.
         let mut unicodes = Vec::new();
         for code in forma_validate::charset::glyph_codepoints(&profile, cp) {
-            let taken_elsewhere = font
+            let holder = font
                 .glyphs
                 .values()
-                .any(|g| g.name != name && g.unicodes.contains(&code));
+                .find(|g| g.name != name && g.unicodes.contains(&code));
+            // A lowercase a unicase capital also answers for moves to its
+            // own glyph.
+            if code == cp
+                && holder.is_some_and(|g| {
+                    !traced_names.contains(&g.name) && g.unicodes.first() != Some(&code)
+                })
+            {
+                released.push((code, name.clone()));
+                unicodes.push(CodePoint(code));
+                continue;
+            }
+            let taken_elsewhere = holder.is_some();
             if code != cp && (primaries.contains(&code) || taken_elsewhere) {
                 unicase_skipped.push(format!("{name} without U+{code:04X}"));
                 continue;
@@ -706,13 +993,68 @@ fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<P
         });
     }
     let groups: Vec<Vec<usize>> = matched.iter().map(|(g, _)| g.clone()).collect();
-    let cap = cap_height(font, master)?;
-    let traced = forma_trace::trace_groups(&image, &opts, &groups, cap, font.units_per_em)
-        .map_err(from_trace_error)?;
-    let mut steps = Steps::of(
-        font,
-        trace_commands(font, op.master, &assignments, &traced, &sha),
-    )?;
+    let traced = match &scales {
+        Some(scales) => forma_trace::trace_groups_scaled(
+            &image,
+            &opts,
+            &groups,
+            &scales.rows,
+            font.units_per_em,
+        ),
+        None => forma_trace::trace_groups(&image, &opts, &groups, cap, font.units_per_em),
+    }
+    .map_err(from_trace_error)?;
+    let mut steps = Steps::of(font, Vec::new())?;
+    let mut moved = Vec::new();
+    for (code, to) in &released {
+        if let Some((from, cmd)) = release_code(&steps.after, *code, to) {
+            steps.push(cmd)?;
+            moved.push(format!("U+{code:04X} from {from} to {to}"));
+        }
+    }
+    let ai = source_label.as_deref().is_some_and(labeled_ai);
+    let auto = engine.config().policy == crate::Policy::Auto;
+    let label_look = match source_label.as_deref() {
+        Some(label) if ai => Some(format!(
+            "traced from an image labeled as generated by AI (\"{label}\"): look at it before \
+             approving"
+        )),
+        Some(label) if auto => Some(format!(
+            "traced from a labeled source (\"{label}\"): under the auto policy it waits for a \
+             look"
+        )),
+        _ => None,
+    };
+    for mut cmd in trace_commands(font, op.master, &assignments, &traced, &sha) {
+        if let Command::SetProvenance {
+            provenance: Some(provenance),
+            ..
+        } = &mut cmd
+        {
+            provenance.source_label.clone_from(&source_label);
+            if let Some(look) = &label_look {
+                provenance.attention.push(look.clone());
+            }
+        }
+        steps.push(cmd)?;
+    }
+    if let Some(look) = &label_look {
+        attention.push(AttentionItem {
+            kind: "needs_review".into(),
+            glyph: None,
+            row: None,
+            reason: format!("every traced glyph: {look}"),
+        });
+    }
+    if let Some(x_height) = scales.as_ref().and_then(|s| s.x_height) {
+        steps.push(Command::SetVerticalMetrics {
+            master: Some(master),
+            ascender: None,
+            descender: None,
+            x_height: Some(x_height.round()),
+            cap_height: None,
+        })?;
+    }
     let mut traced_detail = Vec::new();
     for (a, g) in assignments.iter().zip(&traced) {
         if g.needs_review {
@@ -770,6 +1112,7 @@ fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<P
     let run_compose = allowed("compose", "glyph_compose", op.stages.compose);
     let run_space = allowed("space", "spacing_auto", op.stages.space);
     let run_kern = allowed("kern", "kerning_auto", op.stages.kern);
+    let run_fit = allowed("fit_metrics", "metrics_fit", op.stages.fit_metrics);
     if !disabled.is_empty() {
         attention.push(AttentionItem {
             kind: "stage_disabled".into(),
@@ -939,18 +1282,26 @@ fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<P
                 undrawn.push(name);
                 continue;
             }
-            let unicodes: Vec<CodePoint> =
-                forma_validate::charset::glyph_codepoints(&profile, u32::from(accented))
-                    .into_iter()
-                    .filter(|code| {
-                        !steps
-                            .after
-                            .glyphs
-                            .values()
-                            .any(|g| g.unicodes.contains(code))
-                    })
-                    .map(CodePoint)
-                    .collect();
+            let mut unicodes = Vec::new();
+            for code in forma_validate::charset::glyph_codepoints(&profile, u32::from(accented)) {
+                // An accented lowercase a unicase capital also answers for
+                // moves to its own glyph.
+                if code == u32::from(accented)
+                    && accented.is_lowercase()
+                    && let Some((from, cmd)) = release_code(&steps.after, code, &name)
+                {
+                    steps.push(cmd)?;
+                    moved.push(format!("U+{code:04X} from {from} to {name}"));
+                }
+                if !steps
+                    .after
+                    .glyphs
+                    .values()
+                    .any(|g| g.unicodes.contains(&code))
+                {
+                    unicodes.push(CodePoint(code));
+                }
+            }
             let (_, cmds) = glyph_compose_commands(
                 &steps.after,
                 GlyphComposeOpArgs {
@@ -1162,6 +1513,68 @@ fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<P
         }
     } else {
         stages.push(stage("kern", "skipped", json!({}), started));
+    }
+
+    if !moved.is_empty() {
+        attention.push(AttentionItem {
+            kind: "codepoint_moved".into(),
+            glyph: None,
+            row: None,
+            reason: format!(
+                "lowercase code points moved from the capitals to their own glyphs: {}",
+                moved.join(", ")
+            ),
+        });
+    }
+
+    // Fit the line to the outlines.
+    let started = Instant::now();
+    if run_fit {
+        match crate::tools::metrics_fit::fit_metrics(&steps.after, master) {
+            Ok(fitted) => {
+                steps.push(Command::SetVerticalMetrics {
+                    master: Some(master),
+                    ascender: Some(fitted.ascender),
+                    descender: Some(fitted.descender),
+                    x_height: None,
+                    cap_height: None,
+                })?;
+                let loose: Vec<&String> = fitted
+                    .notes
+                    .iter()
+                    .filter(|note| note.starts_with("LINE_HEIGHT_LOOSE"))
+                    .collect();
+                for note in &loose {
+                    attention.push(AttentionItem {
+                        kind: "line_height_loose".into(),
+                        glyph: None,
+                        row: None,
+                        reason: (*note).clone(),
+                    });
+                }
+                stages.push(stage(
+                    "fit_metrics",
+                    if loose.is_empty() { "ok" } else { "warn" },
+                    json!({
+                        "ascender": fitted.ascender,
+                        "descender": fitted.descender,
+                        "line_height_ratio": fitted.line_height_ratio,
+                    }),
+                    started,
+                ));
+            }
+            Err(error) => {
+                attention.push(AttentionItem {
+                    kind: "stage_skipped".into(),
+                    glyph: None,
+                    row: None,
+                    reason: format!("fit_metrics: {}", error.message),
+                });
+                stages.push(stage("fit_metrics", "skipped", json!({}), started));
+            }
+        }
+    } else {
+        stages.push(stage("fit_metrics", "skipped", json!({}), started));
     }
 
     // Checks: collisions, coverage, the font.
