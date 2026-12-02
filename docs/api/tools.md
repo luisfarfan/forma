@@ -6107,7 +6107,7 @@ Turn the image of an alphabet (PNG/JPEG in an allowed folder) into glyphs of `do
     },
     "profile": {
       "default": null,
-      "description": "The character set profile: `unicase-es` (the default: a capital also\nencodes its lowercase).",
+      "description": "The character set profile: `unicase-es` (a capital also encodes its\nlowercase), `latin-es-en` or `latin-west` (lowercase accents composed\non the lowercase, `í` on a `dotlessi` derived from `i`). When omitted:\n`latin-es-en` if the layout or the document has a lowercase letter,\nelse `unicase-es`.",
       "type": [
         "string",
         "null"

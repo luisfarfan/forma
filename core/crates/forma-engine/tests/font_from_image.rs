@@ -399,7 +399,11 @@ fn a_lowercase_the_document_has_is_left_to_it() {
             "advance_width": 500 }),
     );
     let base = rev(&mut engine, &doc);
-    let out = ok(&mut engine, "font_from_image", args(&doc, base, &image));
+    // Named: with a lowercase in the document the default is latin-es-en,
+    // where a capital never takes a lowercase.
+    let mut unicase = args(&doc, base, &image);
+    unicase["profile"] = json!("unicase-es");
+    let out = ok(&mut engine, "font_from_image", unicase);
     assert!(kinds(&out).contains(&"unicase_skipped".to_owned()), "{out}");
     let a = ok(
         &mut engine,

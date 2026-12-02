@@ -15,6 +15,7 @@ pub mod capabilities;
 pub mod charset;
 pub mod components;
 pub mod document;
+mod dotless;
 pub mod edit_batch;
 pub mod export;
 pub mod font;

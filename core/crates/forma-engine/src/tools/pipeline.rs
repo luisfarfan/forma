@@ -54,6 +54,115 @@ const ACCENTED: [(char, char, &str); 7] = [
     ('Ñ', 'N', "tildecomb"),
 ];
 
+/// The lowercase accented letters `latin-es-en` and `latin-west` compose on
+/// the lowercase (`í` on `dotlessi`).
+const ACCENTED_LOWER: [(char, &str, &str); 7] = [
+    ('á', "a", "acutecomb"),
+    ('é', "e", "acutecomb"),
+    ('í', "dotlessi", "acutecomb"),
+    ('ó', "o", "acutecomb"),
+    ('ú', "u", "acutecomb"),
+    ('ü', "u", "dieresiscomb"),
+    ('ñ', "n", "tildecomb"),
+];
+
+/// The other accented letters of Windows-1252 that `latin-west` composes
+/// when their base and mark exist (`ì î ï` on `dotlessi`; the cedilla goes
+/// below).
+const ACCENTED_WEST: [(char, &str, &str); 44] = [
+    ('À', "A", "gravecomb"),
+    ('Â', "A", "circumflexcomb"),
+    ('Ä', "A", "dieresiscomb"),
+    ('Ã', "A", "tildecomb"),
+    ('Å', "A", "ringcomb"),
+    ('Ç', "C", "cedillacomb"),
+    ('È', "E", "gravecomb"),
+    ('Ê', "E", "circumflexcomb"),
+    ('Ë', "E", "dieresiscomb"),
+    ('Ì', "I", "gravecomb"),
+    ('Î', "I", "circumflexcomb"),
+    ('Ï', "I", "dieresiscomb"),
+    ('Ò', "O", "gravecomb"),
+    ('Ô', "O", "circumflexcomb"),
+    ('Ö', "O", "dieresiscomb"),
+    ('Õ', "O", "tildecomb"),
+    ('Ù', "U", "gravecomb"),
+    ('Û', "U", "circumflexcomb"),
+    ('Ý', "Y", "acutecomb"),
+    ('Ÿ', "Y", "dieresiscomb"),
+    ('Š', "S", "caroncomb"),
+    ('Ž', "Z", "caroncomb"),
+    ('à', "a", "gravecomb"),
+    ('â', "a", "circumflexcomb"),
+    ('ä', "a", "dieresiscomb"),
+    ('ã', "a", "tildecomb"),
+    ('å', "a", "ringcomb"),
+    ('ç', "c", "cedillacomb"),
+    ('è', "e", "gravecomb"),
+    ('ê', "e", "circumflexcomb"),
+    ('ë', "e", "dieresiscomb"),
+    ('ì', "dotlessi", "gravecomb"),
+    ('î', "dotlessi", "circumflexcomb"),
+    ('ï', "dotlessi", "dieresiscomb"),
+    ('ò', "o", "gravecomb"),
+    ('ô', "o", "circumflexcomb"),
+    ('ö', "o", "dieresiscomb"),
+    ('õ', "o", "tildecomb"),
+    ('ù', "u", "gravecomb"),
+    ('û', "u", "circumflexcomb"),
+    ('ý', "y", "acutecomb"),
+    ('ÿ', "y", "dieresiscomb"),
+    ('š', "s", "caroncomb"),
+    ('ž', "z", "caroncomb"),
+];
+
+/// The profile `font_from_image` uses when none is given: `latin-es-en`
+/// when the layout draws a lowercase letter or the document already has a
+/// glyph that encodes only a basic lowercase letter (U+0061 to U+007A);
+/// otherwise `unicase-es`, where a capital also answers for its lowercase.
+fn default_profile(font: &Font, layout: &[String]) -> &'static str {
+    let drawn = layout
+        .iter()
+        .flat_map(|row| row.chars())
+        .any(char::is_lowercase);
+    let owned = font
+        .glyphs
+        .values()
+        .any(|glyph| matches!(glyph.unicodes.as_slice(), [code] if (0x61..=0x7A).contains(code)));
+    if drawn || owned {
+        "latin-es-en"
+    } else {
+        "unicase-es"
+    }
+}
+
+/// The compositions of `profile`: the accented letter, its base glyph, its
+/// mark and where the mark goes.
+fn compositions(profile: &str) -> Vec<(char, String, &'static str, MarkPosition)> {
+    let mut all: Vec<(char, String, &'static str, MarkPosition)> = ACCENTED
+        .iter()
+        .map(|&(letter, base, mark)| (letter, base.to_string(), mark, MarkPosition::Above))
+        .collect();
+    if profile != "unicase-es" {
+        all.extend(
+            ACCENTED_LOWER
+                .iter()
+                .map(|&(letter, base, mark)| (letter, base.to_owned(), mark, MarkPosition::Above)),
+        );
+    }
+    if profile == "latin-west" {
+        all.extend(ACCENTED_WEST.iter().map(|&(letter, base, mark)| {
+            let position = if mark == "cedillacomb" {
+                MarkPosition::Below
+            } else {
+                MarkPosition::Above
+            };
+            (letter, base.to_owned(), mark, position)
+        }));
+    }
+    all
+}
+
 /// `font_from_image`.
 pub(crate) const FROM_IMAGE: CommandSpec = CommandSpec {
     name: "font_from_image",
@@ -192,8 +301,11 @@ pub struct FontFromImageOpArgs {
     #[serde(default)]
     #[schemars(length(max = 64))]
     pub extra: Vec<ExtraPiece>,
-    /// The character set profile: `unicase-es` (the default: a capital also
-    /// encodes its lowercase).
+    /// The character set profile: `unicase-es` (a capital also encodes its
+    /// lowercase), `latin-es-en` or `latin-west` (lowercase accents composed
+    /// on the lowercase, `í` on a `dotlessi` derived from `i`). When omitted:
+    /// `latin-es-en` if the layout or the document has a lowercase letter,
+    /// else `unicase-es`.
     #[serde(default)]
     pub profile: Option<String>,
     /// How closely outlines follow the ink: `faithful` (default) or `clean`.
@@ -445,15 +557,71 @@ fn match_layout(
     Ok(out)
 }
 
+/// Whether the glyph `name` of `font` has ink in `master`.
+fn has_ink(font: &Font, name: &str, master: MasterId) -> Result<bool, ToolError> {
+    let Some(glyph) = font.glyph_by_name(name) else {
+        return Ok(false);
+    };
+    forma_geometry::layer_bbox(font, glyph.id, master)
+        .map(|rect| rect.is_some())
+        .map_err(|error| ToolError::invalid_argument(error.to_string()))
+}
+
+/// Adds `dotlessi` (U+0131), derived from `i` without its dot, when the
+/// font has an `i` and no `dotlessi`; when `i` has no separate dot, says
+/// that `dotlessi` (and so `í`) needs a design.
+fn derive_dotless_i(
+    steps: &mut Steps,
+    master: MasterId,
+    produced: &mut BTreeSet<String>,
+    attention: &mut Vec<AttentionItem>,
+) -> Result<(), ToolError> {
+    const NAME: &str = "dotlessi";
+    let font = &steps.after;
+    let Some(i) = font.glyph_by_name("i") else {
+        return Ok(());
+    };
+    if font.glyph_by_name(NAME).is_some() {
+        return Ok(());
+    }
+    let advance_width = i
+        .layers
+        .get(&master)
+        .map_or(0.0, |layer| layer.advance_width);
+    match crate::tools::dotless::dotless_i(font, master)? {
+        Some(paths) => {
+            let taken = font.glyphs.values().any(|g| g.unicodes.contains(&0x131));
+            let cmd = Command::CreateGlyph {
+                name: NAME.to_owned(),
+                unicodes: if taken { Vec::new() } else { vec![0x131] },
+                advance_width,
+                paths,
+            };
+            steps.push(cmd)?;
+            produced.insert(NAME.to_owned());
+        }
+        None => attention.push(AttentionItem {
+            kind: "needs_design".into(),
+            glyph: Some(NAME.to_owned()),
+            row: None,
+            reason: "the i has no separate dot to take off: draw dotlessi (U+0131), then \
+                     compose the i with an accent on it with glyph_compose"
+                .into(),
+        }),
+    }
+    Ok(())
+}
+
 /// Computes every stage on one scratch state.
 fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<Planned, ToolError> {
     let profile = op
         .profile
         .clone()
-        .unwrap_or_else(|| "unicase-es".to_owned());
+        .unwrap_or_else(|| default_profile(font, &op.layout).to_owned());
     let codes = forma_validate::charset::profile(&profile).ok_or_else(|| {
         ToolError::invalid_argument(format!(
-            "unknown profile '{profile}'; the profiles are: unicase-es"
+            "unknown profile '{profile}'; the profiles are: {}",
+            forma_validate::charset::PROFILES.join(", ")
         ))
     })?;
     let mut opts = trace_options(op.color.as_deref(), op.tolerance)?;
@@ -736,7 +904,7 @@ fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<P
 
     // Compose the accented letters of the profile.
     let started = Instant::now();
-    if run_compose && profile == "unicase-es" && !default_master {
+    if run_compose && !default_master {
         attention.push(AttentionItem {
             kind: "compose_skipped".into(),
             glyph: None,
@@ -746,12 +914,15 @@ fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<P
                 .into(),
         });
         stages.push(stage("compose", "skipped", json!({}), started));
-    } else if run_compose && profile == "unicase-es" {
+    } else if run_compose {
         let mut composed = 0;
         let mut missing_marks = BTreeSet::new();
-        for (accented, base, mark) in ACCENTED {
+        let mut undrawn = Vec::new();
+        if profile != "unicase-es" {
+            derive_dotless_i(&mut steps, master, &mut produced, &mut attention)?;
+        }
+        for (accented, base_name, mark, position) in compositions(&profile) {
             let name = forma_validate::charset::glyph_name(u32::from(accented));
-            let base_name = base.to_string();
             if steps.after.glyph_by_name(&name).is_some()
                 || steps.after.glyph_by_name(&base_name).is_none()
             {
@@ -759,6 +930,13 @@ fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<P
             }
             if steps.after.glyph_by_name(mark).is_none() {
                 missing_marks.insert(mark);
+                continue;
+            }
+            // A base or mark created but not drawn yet cannot be placed: the
+            // letter waits for it instead of failing the call.
+            if !has_ink(&steps.after, &base_name, master)? || !has_ink(&steps.after, mark, master)?
+            {
+                undrawn.push(name);
                 continue;
             }
             let unicodes: Vec<CodePoint> =
@@ -781,7 +959,7 @@ fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<P
                     base: GlyphRef::Name(base_name),
                     marks: vec![MarkPlacement {
                         glyph: GlyphRef::Name(mark.to_owned()),
-                        position: MarkPosition::Above,
+                        position,
                         gap: None,
                     }],
                 },
@@ -792,6 +970,18 @@ fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<P
             produced.insert(name.clone());
             composed_names.insert(name);
             composed += 1;
+        }
+        if !undrawn.is_empty() {
+            attention.push(AttentionItem {
+                kind: "compose_skipped".into(),
+                glyph: None,
+                row: None,
+                reason: format!(
+                    "not composed, their base or mark has no outline yet: {}; draw it, then \
+                     compose with glyph_compose",
+                    undrawn.join(", ")
+                ),
+            });
         }
         if !missing_marks.is_empty() {
             attention.push(AttentionItem {
