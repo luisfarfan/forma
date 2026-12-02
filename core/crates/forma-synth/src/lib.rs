@@ -31,8 +31,8 @@ use serde::{Deserialize, Serialize};
 pub use error::SynthError;
 pub use kit::{COLOR_MIN_WIDTH, CONTRAST_RATIO, FLAT_FILL, MIN_SOURCES, StyleKit, Widths};
 pub use recipe::{
-    Class, Dot, LATIN, Part, Recipe, RecipeBook, Seg, Strategy, StrokeSpec, UNICASE_ES, book_for,
-    parse_code_point,
+    Class, Dot, LATIN, LATIN_WEST, Part, Recipe, RecipeBook, Seg, Strategy, StrokeSpec, UNICASE_ES,
+    book_for, parse_code_point,
 };
 pub use score::{COMPONENT_FLOOR, MIN_STYLE_SCORE, StyleScore, THRESHOLDS_VERSION, score};
 

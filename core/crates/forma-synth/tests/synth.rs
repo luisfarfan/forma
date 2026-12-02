@@ -557,18 +557,23 @@ fn latin_book_parses_and_extends_unicase() {
         .unwrap_or_else(|e| panic!("{e}"))
         .unwrap_or_else(|| panic!("unicase-es has a book"));
     assert_eq!(unicase.glyphs.len(), 55);
-    for profile in ["latin-es-en", "latin-west"] {
+    // latin-es-en adds the signs; latin-west also the marks its accented
+    // letters need (a mark no letter uses would be unreachable in the font).
+    for (profile, added) in [("latin-es-en", 7), ("latin-west", 12)] {
         let book = forma_synth::book_for(profile)
             .unwrap_or_else(|e| panic!("{e}"))
             .unwrap_or_else(|| panic!("{profile} has a book"));
-        assert_eq!(book.glyphs.len(), 55 + 12, "{profile}");
+        assert_eq!(book.glyphs.len(), 55 + added, "{profile}");
         let mut names = all_names(&book);
-        for name in LATIN_NAMES {
-            assert!(names.contains(&name.to_owned()), "{profile}: {name}");
+        for name in &LATIN_NAMES[..added] {
+            assert!(names.contains(&(*name).to_owned()), "{profile}: {name}");
+        }
+        if added == 7 {
+            assert!(!names.contains(&"gravecomb".to_owned()), "{profile}");
         }
         names.sort();
         names.dedup();
-        assert_eq!(names.len(), 67, "{profile}: no duplicate names");
+        assert_eq!(names.len(), 55 + added, "{profile}: no duplicate names");
     }
     assert!(
         forma_synth::book_for("klingon")
@@ -582,7 +587,7 @@ fn synthesized_signs_pass_the_selftest() {
     let font = monoline();
     let master = font.default_master().id;
     let kit = StyleKit::extract(&font, master, None).unwrap_or_else(|e| panic!("{e}"));
-    let book = forma_synth::book_for("latin-es-en")
+    let book = forma_synth::book_for("latin-west")
         .unwrap_or_else(|e| panic!("{e}"))
         .unwrap_or_else(|| panic!("book"));
     let wanted: Vec<String> = LATIN_NAMES.iter().map(|n| (*n).to_owned()).collect();
