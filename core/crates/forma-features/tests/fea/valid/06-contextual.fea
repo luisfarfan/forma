@@ -1,0 +1,3 @@
+feature calt {
+    sub A' B by A.alt;
+} calt;

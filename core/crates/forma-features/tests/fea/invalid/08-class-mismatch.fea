@@ -1,0 +1,4 @@
+# expect: 3:20
+feature smcp {
+    sub [a b c] by [a.sc b.sc];
+} smcp;

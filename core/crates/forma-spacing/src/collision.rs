@@ -276,6 +276,7 @@ mod tests {
         layers.insert(
             font.masters[0].id,
             Layer {
+                anchors: Vec::new(),
                 advance_width: 500.0,
                 paths: paths_from_svg(d, CoordinateSystem::Font).expect("svg"),
                 components: Vec::new(),

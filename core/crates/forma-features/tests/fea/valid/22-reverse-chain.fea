@@ -1,0 +1,3 @@
+feature calt {
+    rsub a' b by a.sc;
+} calt;

@@ -26,6 +26,7 @@ fn kid(n: u128) -> KerningGroupId {
 
 fn layer(components: Vec<Component>) -> Layer {
     Layer {
+        anchors: Vec::new(),
         advance_width: 600.0,
         paths: vec![square(0, 0.0, 0.0, 500.0, 500.0, true)],
         components,

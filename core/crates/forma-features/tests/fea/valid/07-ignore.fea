@@ -1,0 +1,4 @@
+feature calt {
+    ignore sub A' C;
+    sub A' B by A.alt;
+} calt;

@@ -1,0 +1,3 @@
+feature ss01 {
+    sub A by A.ss01;
+} ss01;

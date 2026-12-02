@@ -282,7 +282,10 @@ pub(crate) fn is_affected(key: &EntityKey) -> bool {
     // Exhaustive, so that a new kind of entity needs a decision here.
     match key {
         EntityKey::Glyph(_) | EntityKey::KerningPair(..) | EntityKey::KerningGroup(_) => true,
-        EntityKey::FontInfo | EntityKey::VerticalMetrics(_) | EntityKey::GlyphOrder => false,
+        EntityKey::FontInfo
+        | EntityKey::VerticalMetrics(_)
+        | EntityKey::GlyphOrder
+        | EntityKey::Features => false,
     }
 }
 

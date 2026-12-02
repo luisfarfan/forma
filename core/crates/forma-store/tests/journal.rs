@@ -46,6 +46,7 @@ fn glyph_in(font: &Font, n: u128, name: &str, advance_width: f64, apex: f64) -> 
         layers: [(
             font.default_master().id,
             Layer {
+                anchors: Vec::new(),
                 advance_width,
                 paths: vec![Contour {
                     id: PathId(1),
@@ -96,6 +97,7 @@ impl Sim {
         edit(&mut self.font);
         let font = &self.font;
         self.records.push(JournalRecord {
+            features: None,
             document: DOCUMENT.to_owned(),
             rev: Rev(self.records.len() as u64 + 1),
             actor: actor_for(self.records.len()),
@@ -169,6 +171,7 @@ fn record_for(key: &JournalKey, rev: u64, label: &str) -> JournalRecord {
 /// A record that changes nothing, for tests about the file and not the font.
 fn empty_record(rev: u64, label: &str) -> JournalRecord {
     JournalRecord {
+        features: None,
         document: DOCUMENT.to_owned(),
         rev: Rev(rev),
         actor: Actor::User,

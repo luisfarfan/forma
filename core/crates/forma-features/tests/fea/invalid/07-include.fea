@@ -1,0 +1,3 @@
+# expect: 3:9
+languagesystem DFLT dflt;
+include(evil.fea);

@@ -1,0 +1,5 @@
+@lower = [a b c];
+@small = [a.sc b.sc c.sc];
+feature smcp {
+    sub @lower by @small;
+} smcp;

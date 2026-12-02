@@ -105,6 +105,7 @@ fn s_end_to_end_auto_policy() {
         [
             "trace",
             "synthesize",
+            "anchors",
             "compose",
             "space",
             "kern",
@@ -635,4 +636,132 @@ fn the_page_is_never_written_over_a_file_nor_outside_html() {
             .is_some_and(|s| s.contains(".html")),
         "{out}"
     );
+}
+
+fn transforms(engine: &mut Engine, doc: &str, glyph: &str) -> Vec<(String, f64, f64)> {
+    ok(engine, "glyph_get", json!({ "doc": doc, "glyph": glyph }))["glyph"]["components"]
+        .as_array()
+        .expect("components")
+        .iter()
+        .map(|c| {
+            (
+                c["base"].as_str().expect("base").to_owned(),
+                c["transform"]["dx"].as_f64().expect("dx"),
+                c["transform"]["dy"].as_f64().expect("dy"),
+            )
+        })
+        .collect()
+}
+
+fn anchor_of(engine: &mut Engine, doc: &str, glyph: &str, name: &str) -> Option<(f64, f64)> {
+    let got = ok(engine, "glyph_get", json!({ "doc": doc, "glyph": glyph }));
+    got["glyph"]["anchors"].as_array().and_then(|list| {
+        list.iter()
+            .find(|a| a["name"] == name)
+            .map(|a| (a["x"].as_f64().expect("x"), a["y"].as_f64().expect("y")))
+    })
+}
+
+#[test]
+fn composites_keep_their_coordinates_with_anchors() {
+    let run = |anchors: bool| {
+        let (mut engine, dir, image) = setup(Policy::Auto);
+        let doc = new_doc(&mut engine);
+        let base = rev(&mut engine, &doc);
+        let mut a = args(&doc, base, &image);
+        a["stages"] = json!({ "anchors": anchors });
+        let out = ok(&mut engine, "font_from_image", a);
+        assert_eq!(stage(&out, "compose")["counts"]["composed"], 2, "{out}");
+        (engine, dir, doc)
+    };
+    let (mut boxed, _a, boxed_doc) = run(false);
+    let (mut anchored, _b, anchored_doc) = run(true);
+    for name in ["Aacute", "Oacute"] {
+        let by_box = transforms(&mut boxed, &boxed_doc, name);
+        let by_anchor = transforms(&mut anchored, &anchored_doc, name);
+        assert_eq!(by_box.len(), by_anchor.len(), "{name}");
+        for (b, a) in by_box.iter().zip(&by_anchor) {
+            assert_eq!(b.0, a.0, "{name}");
+            assert!(
+                (b.1 - a.1).abs() < 1e-6 && (b.2 - a.2).abs() < 1e-6,
+                "{name}: {b:?} {a:?}"
+            );
+        }
+        // Only the anchored run gives the composite the mark's `top`.
+        assert!(
+            anchor_of(&mut anchored, &anchored_doc, name, "top").is_some(),
+            "{name}"
+        );
+        assert!(
+            anchor_of(&mut boxed, &boxed_doc, name, "top").is_none(),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn named_extra_piece_becomes_unencoded_glyph() {
+    let (mut engine, _dir, image) = setup(Policy::Auto);
+    let doc = new_doc(&mut engine);
+    let base = rev(&mut engine, &doc);
+    let mut a = json!({ "doc": doc, "base_rev": base, "path": image, "layout": ["ABC", "OFMR"] });
+    a["extra"] = json!([{ "row": 0, "index_from_end": 0, "name": "A.ss01" }]);
+    ok(&mut engine, "font_from_image", a);
+    let alt = ok(
+        &mut engine,
+        "glyph_get",
+        json!({ "doc": doc, "glyph": "A.ss01" }),
+    );
+    assert_eq!(alt["glyph"]["unicodes"], json!([]));
+    assert!(
+        alt["glyph"]["paths"]
+            .as_array()
+            .is_some_and(|p| !p.is_empty())
+    );
+    let shaped = ok(
+        &mut engine,
+        "text_shape",
+        json!({ "doc": doc, "text": "A", "features": ["ss01"] }),
+    );
+    assert_eq!(shaped["glyphs"][0]["glyph"], json!("A.ss01"), "{shaped}");
+
+    let both = json!([{ "row": 0, "index": 0, "char": "Q", "name": "Q.alt" }]);
+    let mut a = args(&doc, rev(&mut engine, &doc), &image);
+    a["extra"] = both;
+    let error = call(&mut engine, "font_from_image", a).expect_err("char and name");
+    assert_eq!(error.code, ErrorCode::InvalidArgument, "{error:?}");
+}
+
+#[test]
+fn respacing_a_base_moves_its_composites_anchors() {
+    let (mut engine, _dir, image) = setup(Policy::Auto);
+    let doc = new_doc(&mut engine);
+    let base = rev(&mut engine, &doc);
+    ok(&mut engine, "font_from_image", args(&doc, base, &image));
+    let top = anchor_of(&mut engine, &doc, "Aacute", "top").expect("Aacute top");
+    let lsb = |engine: &mut Engine| {
+        ok(engine, "glyph_get", json!({ "doc": doc, "glyph": "A" }))["glyph"]["lsb"]
+            .as_f64()
+            .expect("lsb")
+    };
+    let before = lsb(&mut engine);
+    let current = rev(&mut engine, &doc);
+    let spaced = call(
+        &mut engine,
+        "spacing_auto",
+        json!({ "doc": doc, "base_rev": current, "glyphs": ["A"], "tightness": 2.5 }),
+    );
+    if let Err(error) = &spaced {
+        assert_eq!(error.code, ErrorCode::ApprovalRequired, "{error:?}");
+        let token = error.details["plan"]["plan_token"].clone();
+        ok(&mut engine, "plan_commit", json!({ "plan_token": token }));
+    }
+    let moved = lsb(&mut engine) - before;
+    assert!(moved.abs() > 1.0, "the spacing moved A by {moved}");
+    let after = anchor_of(&mut engine, &doc, "Aacute", "top").expect("Aacute top");
+    assert!(
+        (after.0 - top.0 - moved).abs() < 1e-6,
+        "{top:?} -> {after:?}, moved {moved}"
+    );
+    assert!((after.1 - top.1).abs() < 1e-9);
 }

@@ -61,6 +61,7 @@ fn glyph(font: &Font, n: u128, name: &str, advance_width: f64, paths: Vec<Contou
         layers: [(
             font.default_master().id,
             Layer {
+                anchors: Vec::new(),
                 advance_width,
                 paths,
                 components: Vec::new(),
@@ -551,6 +552,7 @@ fn exports_the_requested_master() {
         glyph.layers.insert(
             bold_id,
             Layer {
+                anchors: Vec::new(),
                 advance_width: 777.0,
                 paths: Vec::new(),
                 components: Vec::new(),
@@ -952,4 +954,111 @@ fn unexported_base_is_decomposed_in_ufo() {
             "{g:?} vs {w:?}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// Anchors, categories and features (format v5, ADR 0013)
+// ---------------------------------------------------------------------------
+
+/// `sample_font` plus an `acutecomb` mark, a `B`, an `A.ss01` and an `A_B`
+/// ligature; `A` has a `top` anchor.
+fn featured_font() -> Font {
+    let mut font = sample_font();
+    let a = font.glyph_by_name("A").map(|g| g.id).expect("A");
+    let master = font.default_master().id;
+    Arc::make_mut(Arc::make_mut(&mut font.glyphs).get_mut(&a).expect("A"))
+        .layers
+        .get_mut(&master)
+        .expect("layer")
+        .anchors = vec![forma_model::Anchor {
+        name: "top".into(),
+        x: 300.0,
+        y: 700.0,
+    }];
+    let mut mark = glyph(&font, 10, "acutecomb", 200.0, vec![square(1)]);
+    mark.unicodes = vec![0x301];
+    mark.layers.get_mut(&master).expect("layer").anchors = vec![forma_model::Anchor {
+        name: "_top".into(),
+        x: 100.0,
+        y: -20.0,
+    }];
+    push(&mut font, mark);
+    let mut b = glyph(&font, 11, "B", 500.0, vec![square(1)]);
+    b.unicodes = vec![0x42];
+    push(&mut font, b);
+    let alt = glyph(&font, 12, "A.ss01", 600.0, vec![square(1)]);
+    push(&mut font, alt);
+    let lig = glyph(&font, 13, "A_B", 900.0, vec![square(1)]);
+    push(&mut font, lig);
+    font
+}
+
+#[test]
+fn anchors_are_written_to_the_ufo() {
+    let (_tmp, dir) = destination();
+    export(&featured_font(), &dir);
+    let ufo = load(&dir);
+    let a = ufo.default_layer().get_glyph("A").expect("A");
+    assert_eq!(a.anchors.len(), 1);
+    assert_eq!(a.anchors[0].name.as_deref(), Some("top"));
+    assert_eq!((a.anchors[0].x, a.anchors[0].y), (300.0, 700.0));
+}
+
+#[test]
+fn categories_and_zero_width_marks_are_written() {
+    let (_tmp, dir) = destination();
+    export(&featured_font(), &dir);
+    let ufo = load(&dir);
+    let categories = ufo
+        .lib
+        .get("public.openTypeCategories")
+        .and_then(|value| value.as_dictionary())
+        .expect("categories");
+    let category = |name: &str| {
+        categories
+            .get(name)
+            .and_then(|v| v.as_string())
+            .map(str::to_owned)
+    };
+    assert_eq!(category("acutecomb").as_deref(), Some("mark"));
+    assert_eq!(category("A_B").as_deref(), Some("ligature"));
+    assert_eq!(category("A").as_deref(), Some("base"));
+    let mark = ufo.default_layer().get_glyph("acutecomb").expect("mark");
+    assert_eq!(mark.width, 0.0);
+}
+
+#[test]
+fn features_are_written_to_the_ufo() {
+    let (_tmp, dir) = destination();
+    let mut font = featured_font();
+    font.features.code = "feature ss02 { sub B by A; } ss02;\n".into();
+    export(&font, &dir);
+    let ufo = load(&dir);
+    assert!(
+        ufo.features.contains("sub \\A by \\A.ss01;"),
+        "{}",
+        ufo.features
+    );
+    assert!(
+        ufo.features.contains("sub \\A \\B by \\A_B;"),
+        "{}",
+        ufo.features
+    );
+    assert!(ufo.features.contains("feature ss02 { sub B by A; } ss02;"));
+}
+
+#[test]
+fn invalid_feature_code_fails_the_export() {
+    let (_tmp, dir) = destination();
+    let mut font = featured_font();
+    font.features.code = "feature ss02 { sub B by Missing; } ss02;\n".into();
+    let error = write_ufo(&font, font.default_master().id, &dir).expect_err("invalid code");
+    match error {
+        InteropError::Features(diagnostics) => {
+            assert_eq!(diagnostics[0].line, 1);
+            assert!(diagnostics[0].message.contains("Missing"));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(!dir.exists());
 }

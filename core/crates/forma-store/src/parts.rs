@@ -19,15 +19,16 @@ use crate::canonical::{canonical_string, try_to_canonical_json};
 /// The format version this build writes. Version 2 adds component lists in
 /// glyph layers and the kerning of the font document; version 3 adds the
 /// provenance of glyphs; version 4 adds the license metadata and embedding
-/// permissions of the font info and the source label of a provenance. All
-/// are optional fields, so a document of an earlier version is also a valid
-/// version 4 document.
-pub const FORMAT_VERSION: u32 = 4;
+/// permissions of the font info and the source label of a provenance;
+/// version 5 adds the anchors of layers and the feature code of the font.
+/// All are optional fields, so a document of an earlier version is also a
+/// valid version 5 document.
+pub const FORMAT_VERSION: u32 = 5;
 
 /// The format versions this build reads. Saving always writes
 /// [`FORMAT_VERSION`], which loses nothing: a migrated document means the
 /// same font.
-pub const READABLE_VERSIONS: [u32; 4] = [1, 2, 3, 4];
+pub const READABLE_VERSIONS: [u32; 5] = [1, 2, 3, 4, 5];
 
 /// Checks that `version` is one this build can read.
 pub(crate) fn ensure_readable(version: u32) -> Result<(), StoreError> {
@@ -153,7 +154,11 @@ pub(crate) fn ensure_glyph_finite(glyph: &Glyph) -> Result<(), StoreError> {
                 [t.xx, t.xy, t.yx, t.yy, t.dx, t.dy]
                     .iter()
                     .all(|value| value.is_finite())
-            });
+            })
+            && layer
+                .anchors
+                .iter()
+                .all(|anchor| anchor.x.is_finite() && anchor.y.is_finite());
         if !finite {
             return Err(StoreError::Invalid(format!(
                 "glyph {:?} has an advance width, coordinate or component transform that is \

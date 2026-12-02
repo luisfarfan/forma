@@ -1,0 +1,15 @@
+[package]
+name = "forma-features"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "FORMA OpenType features: GDEF categories, features generated from glyph names, and feature code checks"
+
+[dependencies]
+forma-model = { path = "../forma-model" }
+fea-rs = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+uuid = { workspace = true }

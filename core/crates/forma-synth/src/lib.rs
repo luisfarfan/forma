@@ -396,6 +396,7 @@ fn add(work: &mut Font, kit: &StyleKit, made: &Made) {
             layers: BTreeMap::from([(
                 kit.master,
                 Layer {
+                    anchors: Vec::new(),
                     advance_width: made.advance_width,
                     paths: made.paths.clone(),
                     components: Vec::new(),

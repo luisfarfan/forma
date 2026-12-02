@@ -34,6 +34,7 @@ fn corner(x: f64, y: f64) -> Node {
 
 fn layer(advance_width: f64, size: f64) -> Layer {
     Layer {
+        anchors: Vec::new(),
         advance_width,
         paths: vec![Contour {
             id: PathId(1),
@@ -70,6 +71,7 @@ fn sample_v1_font() -> Font {
         let mut layers = BTreeMap::new();
         let layer = if size == 0.0 {
             Layer {
+                anchors: Vec::new(),
                 advance_width: 250.0,
                 paths: Vec::new(),
                 components: Vec::new(),
@@ -174,6 +176,33 @@ fn generate_v3_fixtures() {
     forma_store::save(&font, &dir.join("doc.formapackage")).unwrap();
 }
 
+fn fixtures_v4() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/v4")
+}
+
+/// The v3 sample with what a version 4 document adds: license metadata, a
+/// vendor and a source label.
+fn sample_v4_font() -> Font {
+    let mut font = sample_v3_font();
+    font.info.license = Some("SIL Open Font License, Version 1.1".into());
+    font.info.vendor_id = Some("FRMA".into());
+    font.info.embedding = forma_model::Embedding::Editable;
+    font
+}
+
+/// Writes the v4 fixtures. Run once, while the format was still version 4:
+/// `cargo test -p forma-store --test migration -- --ignored generate_v4_fixtures`.
+/// The output is versioned and must keep loading forever.
+#[test]
+#[ignore = "generates the committed v4 fixtures; only meaningful with FORMAT_VERSION 4"]
+fn generate_v4_fixtures() {
+    let dir = fixtures_v4();
+    std::fs::create_dir_all(&dir).unwrap();
+    let font = sample_v4_font();
+    forma_store::save(&font, &dir.join("doc.forma")).unwrap();
+    forma_store::save(&font, &dir.join("doc.formapackage")).unwrap();
+}
+
 fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap() {
@@ -252,7 +281,7 @@ fn sample_v2_font() -> Font {
 }
 
 #[test]
-fn v1_forma_loads_and_saves_as_v4() {
+fn v1_forma_loads_and_saves_as_v5() {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("doc.forma");
     std::fs::copy(fixtures_v1().join("doc.forma"), &path).unwrap();
@@ -261,8 +290,8 @@ fn v1_forma_loads_and_saves_as_v4() {
     let font = load(&path).unwrap();
     assert_eq!(font, sample_v1_font());
     save(&font, &path).unwrap();
-    assert_eq!(user_version(&path), 4);
-    assert_eq!(manifest_version(&path), 4);
+    assert_eq!(user_version(&path), 5);
+    assert_eq!(manifest_version(&path), 5);
     assert_eq!(load(&path).unwrap(), font);
     // The v1 original was kept, byte for byte.
     assert_eq!(
@@ -272,7 +301,7 @@ fn v1_forma_loads_and_saves_as_v4() {
 }
 
 #[test]
-fn v1_package_loads_and_saves_as_v4() {
+fn v1_package_loads_and_saves_as_v5() {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("doc.formapackage");
     copy_dir(&fixtures_v1().join("doc.formapackage"), &path);
@@ -282,7 +311,7 @@ fn v1_package_loads_and_saves_as_v4() {
     save(&font, &path).unwrap();
     let manifest: Value =
         serde_json::from_slice(&std::fs::read(path.join("manifest.json")).unwrap()).unwrap();
-    assert_eq!(manifest["format_version"], json!(4));
+    assert_eq!(manifest["format_version"], json!(5));
     assert_eq!(load(&path).unwrap(), font);
     assert!(
         forma_store::backup_path(&path, 1)
@@ -305,18 +334,18 @@ fn v1_package_loads_and_saves_as_v4() {
 }
 
 #[test]
-fn v5_is_rejected_with_unsupported_version() {
+fn v6_is_rejected_with_unsupported_version() {
     let dir = TempDir::new().unwrap();
 
     let forma = dir.path().join("doc.forma");
     save(&sample_v2_font(), &forma).unwrap();
     Connection::open(&forma)
         .unwrap()
-        .pragma_update(None, "user_version", 5)
+        .pragma_update(None, "user_version", 6)
         .unwrap();
     assert!(matches!(
         load(&forma),
-        Err(StoreError::UnsupportedVersion(5))
+        Err(StoreError::UnsupportedVersion(6))
     ));
 
     let package = dir.path().join("doc.formapackage");
@@ -324,18 +353,18 @@ fn v5_is_rejected_with_unsupported_version() {
     let manifest_path = package.join("manifest.json");
     let mut manifest: Value =
         serde_json::from_slice(&std::fs::read(&manifest_path).unwrap()).unwrap();
-    manifest["format_version"] = json!(5);
+    manifest["format_version"] = json!(6);
     std::fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
     assert!(matches!(
         load(&package),
-        Err(StoreError::UnsupportedVersion(5))
+        Err(StoreError::UnsupportedVersion(6))
     ));
 }
 
 #[test]
 fn versions_are_declared() {
-    assert_eq!(FORMAT_VERSION, 4);
-    assert_eq!(READABLE_VERSIONS, [1, 2, 3, 4]);
+    assert_eq!(FORMAT_VERSION, 5);
+    assert_eq!(READABLE_VERSIONS, [1, 2, 3, 4, 5]);
 }
 
 #[test]
@@ -352,8 +381,8 @@ fn migrate_documents_are_pure() {
             migrate_glyph_document(version, glyph_doc.clone()).unwrap()
         );
     }
-    // v4 -> v4 is the identity, and v1/v2/v3 -> v4 change nothing.
-    for version in [1, 2, 3, 4] {
+    // v5 -> v5 is the identity, and v1 to v4 -> v5 change nothing.
+    for version in [1, 2, 3, 4, 5] {
         assert_eq!(
             migrate_font_document(version, font_doc.clone()).unwrap(),
             font_doc
@@ -380,8 +409,8 @@ fn migrate_documents_are_pure() {
         glyph_doc
     );
     assert!(matches!(
-        migrate_font_document(5, font_doc),
-        Err(StoreError::UnsupportedVersion(5))
+        migrate_font_document(6, font_doc),
+        Err(StoreError::UnsupportedVersion(6))
     ));
     assert!(matches!(
         migrate_glyph_document(0, glyph_doc),
@@ -480,7 +509,7 @@ fn generate_v2_fuzz_seeds() {
 }
 
 #[test]
-fn v2_forma_migrates_to_v4_with_a_single_backup() {
+fn v2_forma_migrates_to_v5_with_a_single_backup() {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("doc.forma");
     std::fs::copy(fixtures_v2().join("doc.forma"), &path).unwrap();
@@ -489,18 +518,18 @@ fn v2_forma_migrates_to_v4_with_a_single_backup() {
     assert_eq!(font, sample_v2_font());
     assert!(font.glyphs.values().all(|glyph| glyph.provenance.is_none()));
     save(&font, &path).unwrap();
-    assert_eq!(user_version(&path), 4);
+    assert_eq!(user_version(&path), 5);
     let backup = forma_store::backup_path(&path, 2);
     let original = std::fs::read(fixtures_v2().join("doc.forma")).unwrap();
     assert_eq!(std::fs::read(&backup).unwrap(), original);
-    // A second save (now over a v4 document) leaves the backup alone.
+    // A second save (now over a v5 document) leaves the backup alone.
     save(&font, &path).unwrap();
     assert_eq!(std::fs::read(&backup).unwrap(), original);
-    assert!(!forma_store::backup_path(&path, 4).exists());
+    assert!(!forma_store::backup_path(&path, 5).exists());
 }
 
 #[test]
-fn v2_package_migrates_to_v4_losing_nothing() {
+fn v2_package_migrates_to_v5_losing_nothing() {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("doc.formapackage");
     copy_dir(&fixtures_v2().join("doc.formapackage"), &path);
@@ -623,7 +652,7 @@ fn backup_of_a_package_path_with_a_trailing_separator_is_a_sibling() {
 }
 
 #[test]
-fn v3_forma_migrates_to_v4_with_defaults() {
+fn v3_forma_migrates_to_v5_with_defaults() {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("doc.forma");
     std::fs::copy(fixtures_v3().join("doc.forma"), &path).unwrap();
@@ -634,8 +663,8 @@ fn v3_forma_migrates_to_v4_with_defaults() {
     assert_eq!(font.info.vendor_id, None);
     assert_eq!(font.info.embedding, forma_model::Embedding::Installable);
     save(&font, &path).unwrap();
-    assert_eq!(user_version(&path), 4);
-    assert_eq!(manifest_version(&path), 4);
+    assert_eq!(user_version(&path), 5);
+    assert_eq!(manifest_version(&path), 5);
     assert_eq!(load(&path).unwrap(), font);
     assert_eq!(
         std::fs::read(forma_store::backup_path(&path, 3)).unwrap(),
@@ -644,7 +673,7 @@ fn v3_forma_migrates_to_v4_with_defaults() {
 }
 
 #[test]
-fn v3_package_migrates_to_v4_losing_nothing() {
+fn v3_package_migrates_to_v5_losing_nothing() {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("doc.formapackage");
     copy_dir(&fixtures_v3().join("doc.formapackage"), &path);
@@ -695,6 +724,81 @@ fn v4_round_trips_new_info_fields() {
     font.glyphs = Arc::new(glyphs);
     let dir = TempDir::new().unwrap();
     for name in ["doc.forma", "doc.formapackage"] {
+        let path = dir.path().join(name);
+        save(&font, &path).unwrap();
+        assert_eq!(load(&path).unwrap(), font, "{name}");
+    }
+}
+
+#[test]
+fn v4_document_opens_and_saves_as_v5_with_backup() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("doc.forma");
+    std::fs::copy(fixtures_v4().join("doc.forma"), &path).unwrap();
+    assert_eq!(user_version(&path), 4);
+    let font = load(&path).unwrap();
+    assert_eq!(font, sample_v4_font());
+    assert_eq!(font.features, forma_model::Features::default());
+    save(&font, &path).unwrap();
+    assert_eq!(user_version(&path), 5);
+    assert_eq!(manifest_version(&path), 5);
+    assert_eq!(load(&path).unwrap(), font);
+    assert_eq!(
+        std::fs::read(forma_store::backup_path(&path, 4)).unwrap(),
+        std::fs::read(fixtures_v4().join("doc.forma")).unwrap()
+    );
+
+    let package = dir.path().join("doc.formapackage");
+    copy_dir(&fixtures_v4().join("doc.formapackage"), &package);
+    let font = load(&package).unwrap();
+    assert_eq!(font, sample_v4_font());
+    save(&font, &package).unwrap();
+    let manifest: Value =
+        serde_json::from_slice(&std::fs::read(package.join("manifest.json")).unwrap()).unwrap();
+    assert_eq!(manifest["format_version"], json!(5));
+    for file in ["font.json", "glyphs/A_.json", "glyphs/space.json"] {
+        assert_eq!(
+            std::fs::read(package.join(file)).unwrap(),
+            std::fs::read(fixtures_v4().join("doc.formapackage").join(file)).unwrap(),
+            "{file}"
+        );
+    }
+    assert!(
+        forma_store::backup_path(&package, 4)
+            .join("manifest.json")
+            .is_file()
+    );
+}
+
+#[test]
+fn anchors_and_features_survive_save_and_load() {
+    let mut font = sample_v4_font();
+    let mut glyphs = (*font.glyphs).clone();
+    let a = GlyphId(Uuid::from_u128(0x100));
+    let mut glyph = (*glyphs[&a]).clone();
+    for layer in glyph.layers.values_mut() {
+        layer.anchors = vec![
+            forma_model::Anchor {
+                name: "top".into(),
+                x: 250.0,
+                y: 712.5,
+            },
+            forma_model::Anchor {
+                name: "_bottom".into(),
+                x: -3.0,
+                y: 0.0,
+            },
+        ];
+    }
+    glyphs.insert(a, Arc::new(glyph));
+    font.glyphs = Arc::new(glyphs);
+    font.features = forma_model::Features {
+        code: "languagesystem DFLT dflt;\nfeature ss01 { sub A by B; } ss01;\n".into(),
+        automatic: false,
+    };
+    assert_eq!(font.validate_invariants(), Ok(()));
+    let dir = TempDir::new().unwrap();
+    for name in ["f.forma", "f.formapackage"] {
         let path = dir.path().join(name);
         save(&font, &path).unwrap();
         assert_eq!(load(&path).unwrap(), font, "{name}");

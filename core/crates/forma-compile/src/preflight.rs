@@ -82,6 +82,9 @@ pub fn preflight(font: &Font) -> Result<(Font, CompileReport), CompileError> {
         report.added_glyphs.push(SPACE.to_owned());
     }
     debug_assert!(out.validate_invariants().is_ok());
+    // The feature code is checked against the glyphs the binary will have
+    // (the added `.notdef` and `space` included), before the compiler runs.
+    forma_features::combine(&out).map_err(CompileError::Features)?;
     Ok((out, report))
 }
 
@@ -228,6 +231,7 @@ fn notdef_glyph(font: &Font) -> Glyph {
         false,
     );
     let layer = Layer {
+        anchors: Vec::new(),
         advance_width: advance,
         paths: vec![outer, inner],
         components: Vec::new(),
@@ -280,6 +284,7 @@ fn needs_space(font: &Font) -> bool {
 /// Adds an empty `space` glyph for U+0020 at the end of the glyph order.
 fn add_space(font: &mut Font) {
     let layer = Layer {
+        anchors: Vec::new(),
         advance_width: (f64::from(font.units_per_em) / 4.0).round(),
         paths: Vec::new(),
         components: Vec::new(),

@@ -1,0 +1,4 @@
+# expect: 3:16
+feature liga {
+    sub f i by f_x;
+} liga;

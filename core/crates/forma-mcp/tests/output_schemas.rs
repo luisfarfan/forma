@@ -303,6 +303,32 @@ async fn every_output_validates_against_its_output_schema() {
     let r = rev(&c
         .planned("metrics_fit", json!({ "doc": doc, "base_rev": r }))
         .await);
+    // Anchors, feature code and shaping.
+    let r = rev(&c
+        .ok(
+            "anchor_set",
+            json!({ "doc": doc, "base_rev": r, "glyph": "A",
+                    "set": [{ "name": "top", "x": 100, "y": 700 }] }),
+        )
+        .await);
+    let r = rev(&c
+        .ok(
+            "anchors_auto",
+            json!({ "doc": doc, "base_rev": r, "glyphs": ["B"] }),
+        )
+        .await);
+    let r = rev(&c
+        .planned("anchors_auto", json!({ "doc": doc, "base_rev": r }))
+        .await);
+    c.ok("features_get", json!({ "doc": doc })).await;
+    c.ok("features_generate", json!({ "doc": doc })).await;
+    let r = rev(&c
+        .planned(
+            "features_set",
+            json!({ "doc": doc, "base_rev": r, "code": "languagesystem DFLT dflt;\n" }),
+        )
+        .await);
+    c.ok("text_shape", json!({ "doc": doc, "text": "A" })).await;
     // g2 is drawn: redrawing it off the grid needs a plan.
     let r = rev(&c
         .planned(
@@ -638,7 +664,7 @@ async fn every_output_validates_against_its_output_schema() {
         Vec::<&&String>::new(),
         "tools never validated"
     );
-    assert_eq!(declared.len(), 50, "{declared:?}");
+    assert_eq!(declared.len(), 56, "{declared:?}");
     let total: usize = c.validated.values().sum();
     assert!(total > 80, "{total} results validated");
     c.client.cancel().await.expect("close");

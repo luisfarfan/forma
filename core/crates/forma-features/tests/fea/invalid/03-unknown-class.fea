@@ -1,0 +1,4 @@
+# expect: 3:9
+feature smcp {
+    sub @nope by a.sc;
+} smcp;

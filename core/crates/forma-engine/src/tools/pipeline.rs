@@ -26,6 +26,7 @@ use crate::engine::Engine;
 use crate::errors::{ErrorCode, ToolError, from_spacing_error, from_trace_error};
 use crate::limits::MAX_BATCH_OPS;
 use crate::registry::{CommandSpec, Effects, OutputKind, ToolOutput, Toolset, schema_of};
+use crate::tools::anchors::{AnchorsAutoOpArgs, anchors_auto_commands};
 use crate::tools::components::{
     GlyphComposeOpArgs, MarkPlacement, MarkPosition, glyph_compose_commands,
 };
@@ -211,8 +212,14 @@ pub struct ExtraPiece {
     /// Its position from the right, 0 being the last.
     #[serde(default)]
     pub index_from_end: Option<usize>,
-    /// The character it is (one character).
-    pub char: String,
+    /// The character it is (one character). Give this or `name`.
+    #[serde(default)]
+    pub char: Option<String>,
+    /// A glyph name for a shape that is no character of its own: an
+    /// alternate (`A.ss01`) or a ligature (`T_T`), traced without a code
+    /// point; the automatic features make it work. Give this or `char`.
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 /// Where the font goes after the change.
@@ -264,8 +271,12 @@ pub struct Stages {
     /// glyph_synthesize).
     #[serde(default = "yes")]
     pub synthesize: bool,
+    /// Place anchors on the glyphs the call makes and on the marks (see
+    /// anchors_auto), before composing.
+    #[serde(default = "yes")]
+    pub anchors: bool,
     /// Compose the accented letters of the profile from their base and
-    /// mark, when both exist.
+    /// mark, when both exist (by their anchors when both have them).
     #[serde(default = "yes")]
     pub compose: bool,
     /// Space the glyphs the call makes (the others keep their metrics).
@@ -288,6 +299,7 @@ impl Default for Stages {
     fn default() -> Self {
         Stages {
             synthesize: true,
+            anchors: true,
             compose: true,
             space: true,
             kern: true,
@@ -492,6 +504,10 @@ fn single_char(text: &str) -> Result<char, ToolError> {
     }
 }
 
+/// The shapes matched to characters (a group of candidates and its
+/// character), and the extra shapes given a glyph name instead.
+type Matched = (Vec<(Vec<usize>, char)>, Vec<(usize, String)>);
+
 /// The candidates of each glyph: extras first, then each row matched with
 /// its string. Rows that do not match are reported, not guessed.
 fn match_layout(
@@ -499,7 +515,7 @@ fn match_layout(
     op: &FontFromImageOpArgs,
     stroke: f64,
     attention: &mut Vec<AttentionItem>,
-) -> Result<Vec<(Vec<usize>, char)>, ToolError> {
+) -> Result<Matched, ToolError> {
     if analysis.rows.len() != op.layout.len() {
         let counts: Vec<usize> = (0..analysis.rows.len())
             .map(|r| analysis.candidates.iter().filter(|c| c.row == r).count())
@@ -513,9 +529,18 @@ fn match_layout(
         .with_details(json!({ "image_rows": analysis.rows.len(), "shapes_per_row": counts })));
     }
     let mut out = Vec::new();
+    let mut named = Vec::new();
     let mut taken = BTreeSet::new();
     for extra in &op.extra {
-        let ch = single_char(&extra.char)?;
+        let piece = match (&extra.char, &extra.name) {
+            (Some(text), None) => Ok(single_char(text)?),
+            (None, Some(name)) => Err(name.clone()),
+            _ => {
+                return Err(ToolError::invalid_argument(
+                    "an extra shape needs exactly one of `char` and `name`",
+                ));
+            }
+        };
         let row: Vec<usize> = analysis
             .candidates
             .iter()
@@ -547,7 +572,10 @@ fn match_layout(
                 extra.row
             )));
         }
-        out.push((vec![index], ch));
+        match piece {
+            Ok(ch) => out.push((vec![index], ch)),
+            Err(name) => named.push((index, name)),
+        }
     }
     let mut rest = analysis.clone();
     rest.candidates.retain(|c| !taken.contains(&c.index));
@@ -597,7 +625,7 @@ fn match_layout(
         };
         out.extend(groups.into_iter().zip(text.chars()));
     }
-    Ok(out)
+    Ok((out, named))
 }
 
 /// The capitals with a flat top: they give a row's cap line.
@@ -1084,7 +1112,7 @@ fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<P
     let (image, sha) = read_image_hashed(engine, &op.path)?;
     let analysis = forma_trace::analyze(&image, &opts).map_err(from_trace_error)?;
     let stroke = forma_trace::typical_stroke_px(&image, &opts).map_err(from_trace_error)?;
-    let mut matched = match_layout(&analysis, op, stroke, &mut attention)?;
+    let (mut matched, mut named) = match_layout(&analysis, op, stroke, &mut attention)?;
     let cap = cap_height(font, master)?;
     let x_units = font
         .masters
@@ -1099,6 +1127,12 @@ fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<P
                 .and_then(|&i| analysis.candidates.get(i))
                 .is_none_or(|c| !scales.unscalable.contains(&c.row))
         });
+        named.retain(|(index, _)| {
+            analysis
+                .candidates
+                .get(*index)
+                .is_none_or(|c| !scales.unscalable.contains(&c.row))
+        });
         for &row in &scales.unscalable {
             attention.push(AttentionItem {
                 kind: "row_unscalable".into(),
@@ -1111,7 +1145,7 @@ fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<P
             });
         }
     }
-    if matched.is_empty() {
+    if matched.is_empty() && named.is_empty() {
         return Err(ToolError::invalid_argument(
             "no row of the image matches the layout: nothing to trace",
         )
@@ -1127,6 +1161,7 @@ fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<P
         let existing: Vec<String> = matched
             .iter()
             .map(|(_, ch)| forma_validate::charset::glyph_name(u32::from(*ch)))
+            .chain(named.iter().map(|(_, name)| name.clone()))
             .filter(|name| font.glyph_by_name(name).is_some())
             .collect();
         if !existing.is_empty() {
@@ -1183,6 +1218,19 @@ fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<P
             unicodes,
         });
     }
+    for (index, name) in &named {
+        if !names.insert(name.clone()) {
+            return Err(ToolError::invalid_argument(format!(
+                "the glyph {name:?} appears twice in the layout and the extra shapes"
+            )));
+        }
+        assignments.push(Assignment {
+            candidate: Some(*index),
+            candidates: None,
+            name: name.clone(),
+            unicodes: Vec::new(),
+        });
+    }
     if !unicase_skipped.is_empty() {
         attention.push(AttentionItem {
             kind: "unicase_skipped".into(),
@@ -1194,7 +1242,11 @@ fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<P
             ),
         });
     }
-    let groups: Vec<Vec<usize>> = matched.iter().map(|(g, _)| g.clone()).collect();
+    let groups: Vec<Vec<usize>> = matched
+        .iter()
+        .map(|(g, _)| g.clone())
+        .chain(named.iter().map(|(index, _)| vec![*index]))
+        .collect();
     let traced = match &scales {
         Some(scales) => forma_trace::trace_groups_scaled(
             &image,
@@ -1311,6 +1363,7 @@ fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<P
         ok
     };
     let run_synthesize = allowed("synthesize", "glyph_synthesize", op.stages.synthesize);
+    let run_anchors = allowed("anchors", "anchors_auto", op.stages.anchors);
     let run_compose = allowed("compose", "glyph_compose", op.stages.compose);
     let run_space = allowed("space", "spacing_auto", op.stages.space);
     let run_kern = allowed("kern", "kerning_auto", op.stages.kern);
@@ -1447,6 +1500,63 @@ fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<P
         stages.push(stage("synthesize", "skipped", json!({}), started));
     }
 
+    // Place the anchors of the glyphs the call made (their outlines are
+    // new, so the rule's anchors are placed again), of the composites built
+    // on them, and of the profile's marks (kept where they are).
+    let started = Instant::now();
+    if run_anchors {
+        let marks: BTreeSet<&str> = compositions(&profile)
+            .iter()
+            .map(|(_, _, mark, _)| *mark)
+            .collect();
+        let made: BTreeSet<GlyphId> = produced
+            .iter()
+            .filter_map(|n| steps.after.glyph_by_name(n).map(|g| g.id))
+            .collect();
+        let mut renewed: Vec<GlyphRef> = Vec::new();
+        for id in &steps.after.glyph_order {
+            let Some(glyph) = steps.after.glyphs.get(id) else {
+                continue;
+            };
+            let built_on_made = glyph.layers.get(&master).is_some_and(|layer| {
+                layer.paths.is_empty()
+                    && layer
+                        .components
+                        .first()
+                        .is_some_and(|c| made.contains(&c.base))
+            });
+            if made.contains(id) || built_on_made {
+                renewed.push(GlyphRef::Id(*id));
+            }
+        }
+        let kept: Vec<GlyphRef> = marks
+            .iter()
+            .filter(|m| !produced.contains(**m))
+            .filter_map(|m| steps.after.glyph_by_name(m).map(|g| GlyphRef::Id(g.id)))
+            .collect();
+        let mut placed = 0;
+        for (glyphs, replace) in [(renewed, true), (kept, false)] {
+            if glyphs.is_empty() {
+                continue;
+            }
+            let (_, cmds) = anchors_auto_commands(
+                &steps.after,
+                AnchorsAutoOpArgs {
+                    glyphs: Some(glyphs),
+                    master: Some(master),
+                    replace,
+                },
+            )?;
+            placed += cmds.len();
+            for cmd in cmds {
+                steps.push(cmd)?;
+            }
+        }
+        stages.push(stage("anchors", "ok", json!({ "glyphs": placed }), started));
+    } else {
+        stages.push(stage("anchors", "skipped", json!({}), started));
+    }
+
     // Compose the accented letters of the profile.
     let started = Instant::now();
     if run_compose && !default_master {
@@ -1504,6 +1614,22 @@ fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<P
                     unicodes.push(CodePoint(code));
                 }
             }
+            // By the anchors when the base has `x` and the mark `_x` (the
+            // same place as the box rule, anchors_auto's rule), so that the
+            // composite carries the mark's anchors for the next mark.
+            let attach = match position {
+                MarkPosition::Above => Some("top"),
+                MarkPosition::Below => Some("bottom"),
+                _ => None,
+            };
+            let has = |glyph: &str, anchor: &str| {
+                steps
+                    .after
+                    .glyph_by_name(glyph)
+                    .and_then(|g| g.layers.get(&master))
+                    .is_some_and(|layer| layer.anchors.iter().any(|a| a.name == anchor))
+            };
+            let by_anchor = attach.filter(|x| has(&base_name, x) && has(mark, &format!("_{x}")));
             let (_, cmds) = glyph_compose_commands(
                 &steps.after,
                 GlyphComposeOpArgs {
@@ -1512,8 +1638,13 @@ fn plan(engine: &Engine, font: &Arc<Font>, op: &FontFromImageOpArgs) -> Result<P
                     base: GlyphRef::Name(base_name),
                     marks: vec![MarkPlacement {
                         glyph: GlyphRef::Name(mark.to_owned()),
-                        position,
+                        position: if by_anchor.is_some() {
+                            MarkPosition::Anchor
+                        } else {
+                            position
+                        },
                         gap: None,
+                        anchor: by_anchor.map(str::to_owned),
                     }],
                 },
             )?;

@@ -45,7 +45,7 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use forma_model::{Actor, Font, FontId, FontInfo, Glyph, GlyphId, Kerning, Master, Rev};
+use forma_model::{Actor, Features, Font, FontId, FontInfo, Glyph, GlyphId, Kerning, Master, Rev};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -146,6 +146,10 @@ pub struct JournalRecord {
     /// written before this field existed read back unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kerning: Option<Kerning>,
+    /// The new feature code and switch, if the edit touched them. Absent
+    /// from the line when `None`, like `kerning`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub features: Option<Features>,
 }
 
 impl JournalRecord {
@@ -427,6 +431,9 @@ pub fn apply_records(base: Font, recs: &[JournalRecord]) -> Result<Font, StoreEr
         }
         if let Some(kerning) = &rec.kerning {
             font.kerning = kerning.clone();
+        }
+        if let Some(features) = &rec.features {
+            font.features = features.clone();
         }
         if !rec.glyphs.is_empty() {
             let glyphs = Arc::make_mut(&mut font.glyphs);

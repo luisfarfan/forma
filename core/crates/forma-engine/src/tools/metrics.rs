@@ -524,6 +524,18 @@ pub(crate) fn realign_composites(
                 rsb: None,
             });
         }
+        // The composite's anchors (its base's, or its marks') move with it.
+        if shift.dx != 0.0 && !layer.anchors.is_empty() {
+            let mut anchors = layer.anchors.clone();
+            for anchor in &mut anchors {
+                anchor.x += shift.dx;
+            }
+            cmds.push(Command::SetAnchors {
+                glyph: GlyphRef::Id(*id),
+                master: Some(master),
+                anchors,
+            });
+        }
         count += usize::from(moves || advance != layer.advance_width);
     }
     Ok((cmds, count))

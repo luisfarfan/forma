@@ -42,6 +42,7 @@ fn square_layer() -> Layer {
         smooth: false,
     };
     Layer {
+        anchors: Vec::new(),
         advance_width: 600.0,
         paths: vec![Path {
             id: PathId(1),
@@ -588,6 +589,7 @@ fn composite(font: &Font, id: GlyphId, name: &str, components: Vec<Component>) -
     glyph.layers.insert(
         font.default_master().id,
         Layer {
+            anchors: Vec::new(),
             advance_width: 600.0,
             paths: Vec::new(),
             components,
@@ -716,6 +718,7 @@ fn component_roundtrip_and_v1_json() {
     assert_eq!(serde_json::to_string(&layer).unwrap(), v1);
 
     let with = Layer {
+        anchors: Vec::new(),
         advance_width: 600.0,
         paths: Vec::new(),
         components: vec![Component {

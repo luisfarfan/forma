@@ -327,7 +327,10 @@ pub fn conflict_details_in(info: &ConflictInfo, document: &Document) -> Value {
                             .map(|second| format!("{first}/{second}"))
                     })
                 }
-                EntityKey::FontInfo | EntityKey::VerticalMetrics(_) | EntityKey::GlyphOrder => None,
+                EntityKey::FontInfo
+                | EntityKey::VerticalMetrics(_)
+                | EntityKey::GlyphOrder
+                | EntityKey::Features => None,
             };
             if let (Some(name), Some(conflict)) = (name, conflict.as_object_mut()) {
                 conflict.insert("name".into(), Value::String(name));
@@ -419,10 +422,14 @@ pub fn from_store_error(error: StoreError) -> ToolError {
 /// | `Fontc`        | `COMPILE_FAILED`    |
 /// | `Woff2`        | `COMPILE_FAILED`    |
 /// | `Io`           | `IO_ERROR`          |
+/// | `Features`     | `COMPILE_FAILED`, with `details: {reason: "fea_invalid", diagnostics}` |
 ///
 /// A variant added later is `COMPILE_FAILED`.
 #[must_use]
 pub fn from_compile_error(error: CompileError) -> ToolError {
+    if let CompileError::Features(diagnostics) = &error {
+        return crate::tools::features::fea_invalid(ErrorCode::CompileFailed, diagnostics);
+    }
     let code = match &error {
         CompileError::Preflight(_) => ErrorCode::ValidationFailed,
         CompileError::Io(_) => ErrorCode::IoError,
@@ -439,10 +446,14 @@ pub fn from_compile_error(error: CompileError) -> ToolError {
 /// | `Io` (also a write failure of the UFO library caused by the file system) | `IO_ERROR` |
 /// | `DestinationExists`               | `INVALID_ARGUMENT` |
 /// | `Norad`, `MissingLayer`, `UnknownMaster` (data that cannot be exported) | `COMPILE_FAILED` |
+/// | `Features` (feature code that does not compile) | `COMPILE_FAILED`, with `details: {reason: "fea_invalid", diagnostics}` |
 ///
 /// A variant added later is `COMPILE_FAILED`.
 #[must_use]
 pub fn from_interop_error(error: InteropError) -> ToolError {
+    if let InteropError::Features(diagnostics) = &error {
+        return crate::tools::features::fea_invalid(ErrorCode::CompileFailed, diagnostics);
+    }
     let code = match &error {
         InteropError::Io(_) => ErrorCode::IoError,
         InteropError::DestinationExists(_) => ErrorCode::InvalidArgument,
@@ -482,6 +493,7 @@ pub fn from_render_error(error: RenderError) -> ToolError {
         }
         RenderError::Geometry(_) => ToolError::new(ErrorCode::InvalidGeometry, error.to_string()),
         RenderError::Encode(_) => ToolError::io(error.to_string()),
+        RenderError::Shaping(_) => ToolError::invalid_argument(error.to_string()),
     }
 }
 

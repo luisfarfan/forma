@@ -20,6 +20,43 @@ pub(crate) fn check_model(font: &Font) -> Vec<Finding> {
     findings.extend(check_mixed_glyphs(font));
     findings.extend(check_kerning_references(font));
     findings.extend(check_review(font));
+    findings.extend(check_mark_attachment(font));
+    findings
+}
+
+/// `anchors.mark_unattached` (warning): an exported mark with an anchor
+/// `_x` that no other exported glyph offers as `x` in the default master,
+/// so the compiler makes no attachment for it.
+fn check_mark_attachment(font: &Font) -> Vec<Finding> {
+    let master = font.default_master().id;
+    let anchors_of = |glyph: &Glyph| -> Vec<String> {
+        glyph
+            .layers
+            .get(&master)
+            .map(|layer| layer.anchors.iter().map(|a| a.name.clone()).collect())
+            .unwrap_or_default()
+    };
+    let mut findings = Vec::new();
+    for mark in exported_glyphs(font) {
+        for name in anchors_of(mark) {
+            let Some(attach) = name.strip_prefix('_') else {
+                continue;
+            };
+            let offered = exported_glyphs(font)
+                .filter(|other| other.id != mark.id)
+                .any(|other| anchors_of(other).iter().any(|n| n == attach));
+            if !offered {
+                findings.push(Finding::new(
+                    "anchors.mark_unattached",
+                    Severity::Warning,
+                    Some(&mark.name),
+                    format!(
+                        "the mark has anchor '{name}' but no exported glyph has anchor                          '{attach}', so it attaches to nothing"
+                    ),
+                ));
+            }
+        }
+    }
     findings
 }
 

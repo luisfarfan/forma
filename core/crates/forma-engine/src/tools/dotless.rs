@@ -74,6 +74,7 @@ mod tests {
             layers: [(
                 master,
                 Layer {
+                    anchors: Vec::new(),
                     advance_width: 200.0,
                     paths,
                     components: Vec::new(),

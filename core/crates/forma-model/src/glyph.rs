@@ -79,6 +79,36 @@ pub struct Path {
     pub nodes: Vec<Node>,
 }
 
+/// The most anchors one layer may hold.
+pub const MAX_ANCHORS_PER_LAYER: usize = 64;
+
+/// The largest absolute anchor coordinate, in font units.
+pub const MAX_ANCHOR_COORDINATE: f64 = 32_768.0;
+
+/// Returns whether `name` is an acceptable anchor name: 1 to 63 printable
+/// ASCII characters (`!` through `~`, so no spaces).
+///
+/// By convention `_name` is the anchor of a mark that attaches to the anchor
+/// `name` of a base, and `name_N` is the anchor `name` of the N-th component
+/// of a ligature.
+#[must_use]
+pub fn is_valid_anchor_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= MAX_GLYPH_NAME_LEN
+        && name.bytes().all(|b| matches!(b, 0x21..=0x7E))
+}
+
+/// A named point of a layer that marks attach to.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Anchor {
+    /// The anchor name; see [`is_valid_anchor_name`].
+    pub name: String,
+    /// Horizontal position in font units.
+    pub x: f64,
+    /// Vertical position in font units (y axis up).
+    pub y: f64,
+}
+
 /// The outline of a glyph in one master.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Layer {
@@ -90,6 +120,9 @@ pub struct Layer {
     /// omitted when empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub components: Vec<Component>,
+    /// The anchors of the layer, names unique; omitted when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub anchors: Vec<Anchor>,
 }
 
 /// A glyph.

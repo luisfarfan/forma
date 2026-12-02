@@ -84,6 +84,7 @@ pub fn add_glyph(
             (
                 master.id,
                 Layer {
+                    anchors: Vec::new(),
                     advance_width,
                     paths: paths.clone(),
                     components: Vec::new(),

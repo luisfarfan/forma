@@ -1,0 +1,4 @@
+feature liga {
+    lookupflag IgnoreMarks;
+    sub f i by f_i;
+} liga;

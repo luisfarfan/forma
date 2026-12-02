@@ -77,6 +77,7 @@ pub fn truth_font() -> Font {
     for t in truth_glyphs() {
         let id = GlyphId::new();
         let layer = Layer {
+            anchors: Vec::new(),
             advance_width: t.advance_width,
             paths: t.paths,
             components: Vec::new(),

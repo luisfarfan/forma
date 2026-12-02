@@ -1,0 +1,5 @@
+feature kern {
+    pos A B -10;
+    subtable;
+    pos C D -10;
+} kern;

@@ -22,6 +22,7 @@ forma-store = { path = "../forma-store" }
 # validate, export_font and the previews.
 forma-validate = { path = "../forma-validate" }
 forma-compile = { path = "../forma-compile" }
+forma-features = { path = "../forma-features" }
 forma-interop = { path = "../forma-interop" }
 forma-render = { path = "../forma-render" }
 # Opaque pagination cursors (and, from Task 15, plan tokens).

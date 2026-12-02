@@ -1122,6 +1122,7 @@ name = "forma-compile"
 version = "0.0.1"
 dependencies = [
  "fontc",
+ "forma-features",
  "forma-geometry",
  "forma-interop",
  "forma-model",
@@ -1154,6 +1155,7 @@ dependencies = [
  "dunce",
  "forma-compile",
  "forma-edit",
+ "forma-features",
  "forma-geometry",
  "forma-interop",
  "forma-model",
@@ -1178,6 +1180,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "forma-features"
+version = "0.0.1"
+dependencies = [
+ "fea-rs",
+ "forma-model",
+ "thiserror 2.0.21",
+ "uuid",
+]
+
+[[package]]
 name = "forma-geometry"
 version = "0.0.1"
 dependencies = [
@@ -1196,6 +1208,7 @@ dependencies = [
 name = "forma-interop"
 version = "0.0.1"
 dependencies = [
+ "forma-features",
  "forma-geometry",
  "forma-model",
  "norad 0.19.2",
@@ -1239,6 +1252,8 @@ version = "0.0.1"
 dependencies = [
  "forma-geometry",
  "forma-model",
+ "harfrust",
+ "read-fonts 0.43.3",
  "thiserror 2.0.21",
  "vello_cpu",
 ]
@@ -1310,6 +1325,7 @@ name = "forma-validate"
 version = "0.0.1"
 dependencies = [
  "forma-compile",
+ "forma-features",
  "forma-geometry",
  "forma-model",
  "read-fonts 0.43.3",
@@ -1532,6 +1548,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6b17e70c989c36bad147b27a58d148c0741c51448aa5653436547323e524d0ab"
 dependencies = [
  "euclid",
+]
+
+[[package]]
+name = "harfrust"
+version = "0.16.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d29463af2039b1bd7ccf60cb9f11fafbfe14b18ab6fb1790dab57aba456e155f"
+dependencies = [
+ "bitflags",
+ "bytemuck",
+ "read-fonts 0.47.0",
+ "smallvec",
+ "yoke",
 ]
 
 [[package]]
@@ -2522,6 +2551,20 @@ dependencies = [
  "font-types",
  "once_cell",
  "serde",
+]
+
+[[package]]
+name = "read-fonts"
+version = "0.47.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a39d2f8f681030a7bcbbcf3e8568775ac2393afd51401a2e2133ee89e3953897"
+dependencies = [
+ "bytemuck",
+ "foldhash",
+ "font-types",
+ "once_cell",
+ "smallvec",
+ "yoke",
 ]
 
 [[package]]

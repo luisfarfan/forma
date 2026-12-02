@@ -213,6 +213,20 @@ pub fn validate(font: &Font) -> ValidationReport {
                 false
             }
         },
+        Err(forma_compile::CompileError::Features(diagnostics)) => {
+            findings.extend(diagnostics.iter().map(|d| {
+                Finding::new(
+                    "features.invalid",
+                    Severity::Error,
+                    None,
+                    format!(
+                        "the feature code does not compile: line {}, column {}: {}",
+                        d.line, d.column, d.message
+                    ),
+                )
+            }));
+            false
+        }
         Err(error) => {
             findings.push(compile_failure(&error));
             false

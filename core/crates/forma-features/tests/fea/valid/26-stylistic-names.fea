@@ -1,0 +1,6 @@
+feature ss01 {
+    featureNames {
+        name "Round A";
+    };
+    sub A by A.ss01;
+} ss01;

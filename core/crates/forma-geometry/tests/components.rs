@@ -101,6 +101,7 @@ impl Fixture {
         layers.insert(
             self.master,
             Layer {
+                anchors: Vec::new(),
                 advance_width: 600.0,
                 paths,
                 components,

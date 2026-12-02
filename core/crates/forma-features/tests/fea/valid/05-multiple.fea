@@ -1,0 +1,3 @@
+feature ccmp {
+    sub f_i by f i;
+} ccmp;

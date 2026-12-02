@@ -84,9 +84,9 @@ pub struct PathId(pub u32);
 /// own revision number.
 ///
 /// Its text form is `font_info`, `vertical_metrics:<master uuid>`,
-/// `glyph_order`, `glyph:<glyph uuid>`, `kerning_group:<group uuid>` or
+/// `glyph_order`, `glyph:<glyph uuid>`, `kerning_group:<group uuid>`,
 /// `kerning_pair:<master uuid>:<first>:<second>` (each side a [`KernRef`]:
-/// `g.<glyph uuid>` or `k.<group uuid>`); this is also its serde
+/// `g.<glyph uuid>` or `k.<group uuid>`) or `features`; this is also its serde
 /// representation, so it can be used as a JSON object key. UUIDs are always
 /// lowercase and hyphenated.
 ///
@@ -105,6 +105,8 @@ pub enum EntityKey {
     KerningGroup(KerningGroupId),
     /// One kerning pair of one master: its value, or its absence.
     KerningPair(MasterId, KernRef, KernRef),
+    /// The font's feature code and its automatic switch.
+    Features,
 }
 
 impl fmt::Display for EntityKey {
@@ -118,6 +120,7 @@ impl fmt::Display for EntityKey {
             Self::KerningPair(master, first, second) => {
                 write!(f, "kerning_pair:{master}:{first}:{second}")
             }
+            Self::Features => f.write_str("features"),
         }
     }
 }
@@ -138,6 +141,8 @@ impl FromStr for EntityKey {
             Ok(Self::FontInfo)
         } else if s == "glyph_order" {
             Ok(Self::GlyphOrder)
+        } else if s == "features" {
+            Ok(Self::Features)
         } else if let Some(rest) = s.strip_prefix("vertical_metrics:") {
             parse_canonical_uuid(rest)
                 .map(|uuid| Self::VerticalMetrics(MasterId(uuid)))
@@ -193,10 +198,10 @@ impl JsonSchema for EntityKey {
             "type": "string",
             "description": "Identifies a revisioned part of a document: `font_info`, \
                             `vertical_metrics:<master uuid>`, `glyph_order`, \
-                            `glyph:<glyph uuid>`, `kerning_group:<group uuid>` or \
+                            `glyph:<glyph uuid>`, `kerning_group:<group uuid>`, `features` or \
                             `kerning_pair:<master uuid>:<first>:<second>`, where each side \
                             of a pair is `g.<glyph uuid>` or `k.<group uuid>`.",
-            "pattern": "^(font_info|glyph_order|(vertical_metrics|glyph|kerning_group):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|kerning_pair:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(:[gk]\\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}){2})$"
+            "pattern": "^(font_info|glyph_order|features|(vertical_metrics|glyph|kerning_group):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|kerning_pair:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(:[gk]\\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}){2})$"
         })
     }
 }

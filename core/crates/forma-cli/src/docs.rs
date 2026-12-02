@@ -196,6 +196,9 @@ const fn toolset_summary(toolset: Toolset) -> &'static str {
             "Síntesis de estilo: medir el estilo de la fuente y crear en ese estilo los glifos \
              que le faltan, o pedir su diseño."
         }
+        Toolset::Features => {
+            "Features OpenType: leer, guardar y generar el código de features (FEA) de la fuente."
+        }
         // `Toolset` is `#[non_exhaustive]`: a new one shows up without text
         // until it is written here.
         _ => "",

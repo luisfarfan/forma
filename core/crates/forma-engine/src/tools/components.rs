@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use forma_edit::{Command, ComponentInput, GlyphRef};
 use forma_geometry::layer_bbox;
-use forma_model::{Actor, Font, MasterId, Provenance, ProvenanceDetail, Rev, Source, Transform};
+use forma_model::{
+    Actor, Anchor, Font, MasterId, Provenance, ProvenanceDetail, Rev, Source, Transform,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -12,6 +14,7 @@ use serde_json::Value;
 use crate::engine::Engine;
 use crate::errors::ToolError;
 use crate::registry::{CommandSpec, Effects, OutputKind, ToolOutput, Toolset, schema_of};
+use crate::tools::anchors::{anchor_missing, find_anchor, propagate};
 use crate::tools::glyphs::{GlyphCreateResult, created_result};
 use crate::tools::inputs::{CodePoint, code_points, find_glyph, find_master, glyph_label};
 use crate::tools::mutate::{Edit, Mutation, MutationResult, OpArgs, Translation, mutate, run_edit};
@@ -121,6 +124,9 @@ pub enum MarkPosition {
     Below,
     /// Centred on the base both ways.
     Center,
+    /// The mark's anchor `_x` on the anchor `x` of the last mark placed
+    /// that has it, or of the base (`anchor` names `x`).
+    Anchor,
 }
 
 /// One mark of a composed glyph.
@@ -132,9 +138,14 @@ pub struct MarkPlacement {
     /// Where it goes relative to the base.
     pub position: MarkPosition,
     /// The space between the base and the mark, in font units; 4% of the
-    /// units per em (rounded) when omitted. Ignored by `center`.
+    /// units per em (rounded) when omitted. Ignored by `center` and
+    /// `anchor`.
     #[serde(default)]
     pub gap: Option<f64>,
+    /// With `position: anchor`, the anchor `x` to attach to (the mark's
+    /// `_x` goes on it); when omitted, the mark's only `_x` anchor decides.
+    #[serde(default)]
+    pub anchor: Option<String>,
 }
 
 /// Arguments of `glyph_compose` (inside `edit_batch`, without `doc` and
@@ -253,9 +264,96 @@ fn mark_offset(base: Box4, mark: Box4, position: MarkPosition, gap: f64) -> (f64
     let dy = match position {
         MarkPosition::Above => base.y1 + gap - mark.y0,
         MarkPosition::Below => base.y0 - gap - mark.y1,
-        MarkPosition::Center => (base.y0 + base.y1) / 2.0 - (mark.y0 + mark.y1) / 2.0,
+        MarkPosition::Center | MarkPosition::Anchor => {
+            (base.y0 + base.y1) / 2.0 - (mark.y0 + mark.y1) / 2.0
+        }
     };
     (dx, dy)
+}
+
+/// The anchors of `glyph` in `master` (none without a layer there).
+fn layer_anchors(
+    font: &Font,
+    glyph: &GlyphRef,
+    master: MasterId,
+) -> Result<Vec<Anchor>, ToolError> {
+    let found = find_glyph(font, glyph)?;
+    Ok(found
+        .layers
+        .get(&master)
+        .map(|layer| layer.anchors.clone())
+        .unwrap_or_default())
+}
+
+/// The translation that puts the mark's `_x` on the anchor `x` of the last
+/// placed mark that has it, or of the base.
+///
+/// # Errors
+///
+/// `NOT_FOUND` (`details.reason: "anchor_missing"`) when the mark lacks
+/// `_x` or nobody has `x`; `INVALID_ARGUMENT` when `anchor` is omitted and
+/// the mark has several `_x` anchors.
+fn anchor_offset(
+    font: &Font,
+    base: &GlyphRef,
+    base_anchors: &[Anchor],
+    placed: &[(Vec<Anchor>, Transform)],
+    mark: &MarkPlacement,
+) -> Result<(f64, f64), ToolError> {
+    let mark_name = find_glyph(font, &mark.glyph)?.name.clone();
+    let master = find_master(font, None)?;
+    let mark_anchors = layer_anchors(font, &mark.glyph, master)?;
+    let name = match &mark.anchor {
+        Some(name) => name.clone(),
+        None => {
+            let attaching: Vec<&str> = mark_anchors
+                .iter()
+                .filter_map(|a| a.name.strip_prefix('_'))
+                .collect();
+            match attaching.as_slice() {
+                [one] => (*one).to_owned(),
+                [] => {
+                    return Err(anchor_missing(
+                        &mark_name,
+                        None,
+                        format!(
+                            "mark '{mark_name}' has no attaching anchor (`_x`): add one with                              anchor_set or anchors_auto"
+                        ),
+                    ));
+                }
+                several => {
+                    return Err(ToolError::invalid_argument(format!(
+                        "mark '{mark_name}' has several attaching anchors ({}): give `anchor`",
+                        several.join(", ")
+                    )));
+                }
+            }
+        }
+    };
+    let own_name = format!("_{name}");
+    let own = find_anchor(&mark_anchors, &own_name).ok_or_else(|| {
+        anchor_missing(
+            &mark_name,
+            Some(&own_name),
+            format!("mark '{mark_name}' has no anchor '{own_name}'"),
+        )
+    })?;
+    let target = placed
+        .iter()
+        .rev()
+        .find_map(|(anchors, transform)| {
+            find_anchor(anchors, &name).map(|a| transform.apply(a.x, a.y))
+        })
+        .or_else(|| find_anchor(base_anchors, &name).map(|a| (a.x, a.y)));
+    let Some((x, y)) = target else {
+        let base_name = glyph_label(font, base);
+        return Err(anchor_missing(
+            &base_name,
+            Some(&name),
+            format!("neither glyph '{base_name}' nor a mark placed on it has anchor '{name}'"),
+        ));
+    };
+    Ok((x - own.x, y - own.y))
 }
 
 /// The commands of `glyph_compose`: create the glyph with the advance width
@@ -286,22 +384,39 @@ pub(crate) fn glyph_compose_commands(
                 base_glyph.name
             ))
         })?;
-    let base_box = outline_box(font, &op.base, master)?;
+    let base_anchors = layer_anchors(font, &op.base, master)?;
+    let mut base_box = None;
     let default_gap = (f64::from(font.units_per_em) * 0.04).round();
 
     let mut components = vec![ComponentInput {
         base: op.base.clone(),
         transform: Transform::IDENTITY,
     }];
+    let mut placed: Vec<(Vec<Anchor>, Transform)> = Vec::new();
     for mark in op.marks {
-        let gap = mark.gap.unwrap_or(default_gap);
-        if !gap.is_finite() {
-            return Err(ToolError::invalid_argument(format!(
-                "gap must be a finite number of font units, got {gap}"
-            )));
-        }
-        let mark_box = outline_box(font, &mark.glyph, master)?;
-        let (dx, dy) = mark_offset(base_box, mark_box, mark.position, gap);
+        let mark_anchors = layer_anchors(font, &mark.glyph, master)?;
+        let (dx, dy) = if mark.position == MarkPosition::Anchor {
+            anchor_offset(font, &op.base, &base_anchors, &placed, &mark)?
+        } else {
+            let gap = mark.gap.unwrap_or(default_gap);
+            if !gap.is_finite() {
+                return Err(ToolError::invalid_argument(format!(
+                    "gap must be a finite number of font units, got {gap}"
+                )));
+            }
+            let base_box = match base_box {
+                Some(found) => found,
+                None => *base_box.insert(outline_box(font, &op.base, master)?),
+            };
+            let mark_box = outline_box(font, &mark.glyph, master)?;
+            mark_offset(base_box, mark_box, mark.position, gap)
+        };
+        let transform = Transform {
+            dx,
+            dy,
+            ..Transform::IDENTITY
+        };
+        placed.push((mark_anchors, transform));
         components.push(ComponentInput {
             base: mark.glyph,
             transform: Transform {
@@ -311,8 +426,9 @@ pub(crate) fn glyph_compose_commands(
             },
         });
     }
+    let anchors = propagate((&base_anchors, &Transform::IDENTITY), &placed);
     let label = format!("Compose glyph '{}'", op.name);
-    let cmds = vec![
+    let mut cmds = vec![
         Command::CreateGlyph {
             name: op.name.clone(),
             unicodes: code_points(&op.unicodes),
@@ -325,7 +441,7 @@ pub(crate) fn glyph_compose_commands(
             components,
         },
         Command::SetProvenance {
-            glyph: GlyphRef::Name(op.name),
+            glyph: GlyphRef::Name(op.name.clone()),
             provenance: Some(Provenance::pending(
                 Source::Composed,
                 0,
@@ -333,6 +449,13 @@ pub(crate) fn glyph_compose_commands(
             )),
         },
     ];
+    if !anchors.is_empty() {
+        cmds.push(Command::SetAnchors {
+            glyph: GlyphRef::Name(op.name),
+            master: None,
+            anchors,
+        });
+    }
     Ok((label, cmds))
 }
 

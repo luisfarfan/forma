@@ -22,6 +22,7 @@ mod compare;
 mod draw;
 mod glyph;
 mod mask;
+mod shaped;
 mod sheet;
 mod svg;
 mod text;
@@ -29,12 +30,13 @@ mod text;
 pub use compare::compare_png;
 pub use glyph::glyph_png;
 pub use mask::{MAX_MASK_PIXELS, Mask, coverage_mask, mask_iou};
+pub use shaped::{MAX_SHAPE_CHARS, MAX_SHAPE_FEATURES, ShapedGlyph, shape_binary};
 pub use sheet::{
     MAX_CELL, MAX_CELLS, MAX_SHEET_SIDE, MIN_CELL, Origin, Overlay, ReviewMark, SheetCell,
     SheetImage, sheet_png,
 };
 pub use svg::glyph_svg;
-pub use text::{MAX_WRAPPED_HEIGHT, WrappedText, text_png, text_png_wrapped};
+pub use text::{MAX_WRAPPED_HEIGHT, WrappedText, shaped_text_png, text_png, text_png_wrapped};
 
 /// The smallest preview size, in pixels.
 pub const MIN_SIZE: u32 = 16;
@@ -92,4 +94,8 @@ pub enum RenderError {
     /// The image could not be encoded.
     #[error("PNG encoding failed: {0}")]
     Encode(String),
+    /// A shaping setting is not valid (a feature, script or language), or
+    /// the compiled font cannot be shaped.
+    #[error("cannot shape the text: {0}")]
+    Shaping(String),
 }

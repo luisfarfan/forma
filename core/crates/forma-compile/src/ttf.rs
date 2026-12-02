@@ -52,6 +52,7 @@ fn ufo_error(error: InteropError) -> CompileError {
             io::ErrorKind::AlreadyExists,
             error.to_string(),
         )),
+        InteropError::Features(diagnostics) => CompileError::Features(diagnostics),
         other => CompileError::Preflight(other.to_string()),
     }
 }

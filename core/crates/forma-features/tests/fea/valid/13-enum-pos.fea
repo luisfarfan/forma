@@ -1,0 +1,4 @@
+@round = [C D];
+feature kern {
+    enum pos A @round -15;
+} kern;

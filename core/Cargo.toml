@@ -13,6 +13,14 @@ rust-version = "1.99"
 
 [workspace.dependencies]
 fontc = "1.0.0"
+# The feature file parser fontc compiles with: FORMA checks hand-written feature code
+# with it before storing it (ADR 0013). Already in the graph through fontc.
+# MIT OR Apache-2.0, maintained by Google Fonts (fontc).
+fea-rs = { version = "1.0.0", default-features = false }
+# Text shaping for text_shape and shaped previews (ADR 0013): the Rust port of
+# HarfBuzz from the fontations project (Google Fonts), the same shaper Chrome
+# is adopting. MIT, actively maintained. It reads fonts with its own read-fonts.
+harfrust = "0.16.2"
 # Official MCP Rust SDK. No default features: the macros are not used (FORMA's tools
 # are generated from the command registry at runtime); each crate enables what it needs.
 rmcp = { version = "3.5.1", default-features = false }

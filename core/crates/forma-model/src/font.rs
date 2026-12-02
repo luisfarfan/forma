@@ -9,7 +9,10 @@ use serde_json::{Map, Value};
 use thiserror::Error;
 
 use crate::component::check_components;
-use crate::glyph::{Glyph, is_valid_glyph_name};
+use crate::glyph::{
+    Anchor, Glyph, MAX_ANCHOR_COORDINATE, MAX_ANCHORS_PER_LAYER, is_valid_anchor_name,
+    is_valid_glyph_name,
+};
 use crate::ids::{FontId, GlyphId, KerningGroupId, MasterId};
 use crate::kerning::{KernSide, Kerning};
 
@@ -89,6 +92,38 @@ pub enum ModelError {
         /// The missing master.
         master: MasterId,
     },
+    /// An anchor has an invalid name or a coordinate that is not finite or
+    /// is farther than [`MAX_ANCHOR_COORDINATE`] from the origin.
+    #[error("glyph {glyph} has the invalid anchor {name:?} in master {master}")]
+    InvalidAnchor {
+        /// The glyph.
+        glyph: GlyphId,
+        /// The master of the layer.
+        master: MasterId,
+        /// The anchor name.
+        name: String,
+    },
+    /// Two anchors of one layer share a name.
+    #[error("glyph {glyph} has more than one anchor {name:?} in master {master}")]
+    DuplicateAnchor {
+        /// The glyph.
+        glyph: GlyphId,
+        /// The master of the layer.
+        master: MasterId,
+        /// The shared name.
+        name: String,
+    },
+    /// A layer has more than [`MAX_ANCHORS_PER_LAYER`] anchors.
+    #[error("glyph {glyph} has more than {MAX_ANCHORS_PER_LAYER} anchors in master {master}")]
+    TooManyAnchors {
+        /// The glyph.
+        glyph: GlyphId,
+        /// The master of the layer.
+        master: MasterId,
+    },
+    /// The feature code is longer than [`MAX_FEATURE_CODE_BYTES`] bytes.
+    #[error("the feature code is {0} bytes long, more than the {MAX_FEATURE_CODE_BYTES} allowed")]
+    FeatureCodeTooLong(usize),
     /// Text is not a valid actor.
     #[error("invalid actor {0:?}: expected \"user\", \"cli\" or \"agent:<name>\"")]
     InvalidActor(String),
@@ -347,6 +382,49 @@ pub struct Master {
     pub metrics: VerticalMetrics,
 }
 
+/// The largest feature code allowed, in bytes.
+pub const MAX_FEATURE_CODE_BYTES: usize = 256 * 1024;
+
+/// The OpenType features of a font.
+///
+/// The exported features are the automatic ones (generated from glyph names
+/// when `automatic` is on) followed by `code`, written by hand in the Adobe
+/// feature file syntax; a feature `code` declares replaces the automatic one
+/// with the same tag. `code` is data, never instructions.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Features {
+    /// Feature code written by hand (Adobe feature file syntax); empty by
+    /// default.
+    #[serde(default)]
+    pub code: String,
+    /// Whether features are generated from glyph names (`.ss01`, `f_i`...);
+    /// on by default.
+    #[serde(default = "default_true")]
+    pub automatic: bool,
+}
+
+/// The serde default of [`Features::automatic`].
+fn default_true() -> bool {
+    true
+}
+
+impl Default for Features {
+    fn default() -> Self {
+        Features {
+            code: String::new(),
+            automatic: true,
+        }
+    }
+}
+
+impl Features {
+    /// Whether these are the default features: no code, automatic on.
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == Features::default()
+    }
+}
+
 /// A font document.
 ///
 /// Glyphs live behind [`Arc`]s so that cloning a font is cheap and revisions of
@@ -369,6 +447,10 @@ pub struct Font {
     /// The kerning groups and pairs; omitted when there are none.
     #[serde(default, skip_serializing_if = "Kerning::is_empty")]
     pub kerning: Kerning,
+    /// The OpenType feature code and whether features are generated from
+    /// glyph names; omitted when it is the default (no code, automatic).
+    #[serde(default, skip_serializing_if = "Features::is_default")]
+    pub features: Features,
     /// Free-form data that the model does not interpret but must preserve.
     pub lib: Map<String, Value>,
 }
@@ -392,6 +474,7 @@ impl Font {
             cap_height: upm * 7.0 / 10.0,
         };
         Font {
+            features: crate::Features::default(),
             id: FontId::new(),
             info: FontInfo {
                 family_name: family.to_owned(),
@@ -529,13 +612,14 @@ impl Font {
                     });
                 }
             }
-            for &master in glyph.layers.keys() {
+            for (&master, layer) in &glyph.layers {
                 if !master_ids.contains(&master) {
                     return Err(ModelError::UnknownMaster {
                         glyph: glyph.id,
                         master,
                     });
                 }
+                check_anchors(glyph.id, master, &layer.anchors)?;
             }
         }
 
@@ -554,7 +638,38 @@ impl Font {
             }
         }
 
+        if self.features.code.len() > MAX_FEATURE_CODE_BYTES {
+            return Err(ModelError::FeatureCodeTooLong(self.features.code.len()));
+        }
+
         check_components(self)?;
         self.kerning.check(self)
     }
+}
+
+/// Checks the anchors of one layer: at most [`MAX_ANCHORS_PER_LAYER`], valid
+/// unique names, finite coordinates within [`MAX_ANCHOR_COORDINATE`].
+fn check_anchors(glyph: GlyphId, master: MasterId, anchors: &[Anchor]) -> Result<(), ModelError> {
+    if anchors.len() > MAX_ANCHORS_PER_LAYER {
+        return Err(ModelError::TooManyAnchors { glyph, master });
+    }
+    let mut seen = HashSet::new();
+    for anchor in anchors {
+        let near = |v: f64| v.is_finite() && v.abs() <= MAX_ANCHOR_COORDINATE;
+        if !is_valid_anchor_name(&anchor.name) || !near(anchor.x) || !near(anchor.y) {
+            return Err(ModelError::InvalidAnchor {
+                glyph,
+                master,
+                name: anchor.name.clone(),
+            });
+        }
+        if !seen.insert(anchor.name.as_str()) {
+            return Err(ModelError::DuplicateAnchor {
+                glyph,
+                master,
+                name: anchor.name.clone(),
+            });
+        }
+    }
+    Ok(())
 }

@@ -16,7 +16,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use forma_geometry::to_bezpath;
-use forma_model::{EntityKey, Font, Glyph, GlyphId, Layer, MasterId, Path, PathId, Review};
+use forma_model::{Anchor, EntityKey, Font, Glyph, GlyphId, Layer, MasterId, Path, PathId, Review};
 
 use crate::{Command, EditError, GlyphRef};
 
@@ -171,6 +171,14 @@ pub fn apply(font: &Font, cmd: &Command) -> Result<(Font, BTreeSet<EntityKey>), 
         Command::SetProvenance { glyph, provenance } => {
             glyphs::set_provenance(&mut next, glyph, provenance.as_ref())?
         }
+        Command::SetAnchors {
+            glyph,
+            master,
+            anchors,
+        } => set_anchors(&mut next, glyph, *master, anchors)?,
+        Command::SetFeatures { code, automatic } => {
+            fontwide::set_features(&mut next, code.as_deref(), *automatic)?
+        }
     };
 
     next.validate_invariants().map_err(|error| {
@@ -203,7 +211,8 @@ pub fn affected_glyph_count(font: &Font, cmd: &Command) -> usize {
         | Command::NodesEdit { glyph, .. }
         | Command::SetMetrics { glyph, .. }
         | Command::SetComponents { glyph, .. }
-        | Command::SetProvenance { glyph, .. } => usize::from(find_glyph(font, glyph).is_some()),
+        | Command::SetProvenance { glyph, .. }
+        | Command::SetAnchors { glyph, .. } => usize::from(find_glyph(font, glyph).is_some()),
         Command::DeleteGlyphs { glyphs }
         | Command::Decompose { glyphs, .. }
         | Command::RemoveOverlap { glyphs, .. } => distinct(glyphs),
@@ -214,8 +223,27 @@ pub fn affected_glyph_count(font: &Font, cmd: &Command) -> usize {
         | Command::SetVerticalMetrics { .. }
         | Command::SetKerningPair { .. }
         | Command::SetKerningGroup { .. }
-        | Command::DeleteKerningGroup { .. } => 0,
+        | Command::DeleteKerningGroup { .. }
+        | Command::SetFeatures { .. } => 0,
     }
+}
+
+/// Replaces the anchors of a glyph's layer; see
+/// [`Command::SetAnchors`](crate::Command::SetAnchors). The names and
+/// coordinates are checked with the font invariants after the command.
+fn set_anchors(
+    font: &mut Font,
+    glyph: &GlyphRef,
+    master: Option<MasterId>,
+    anchors: &[Anchor],
+) -> Result<BTreeSet<EntityKey>, EditError> {
+    let id = resolve_glyph(font, glyph)?;
+    let master = resolve_master(font, master)?;
+    if named_layer(font, id, master)?.1.anchors == anchors {
+        return Ok(BTreeSet::new());
+    }
+    layer_mut(font, id, master)?.anchors = anchors.to_vec();
+    Ok(BTreeSet::from([EntityKey::Glyph(id)]))
 }
 
 // -------------------------------------------------------------- provenance
@@ -350,6 +378,7 @@ fn layer_or_new(glyph: &mut Glyph, master: MasterId, default: MasterId) -> &mut 
         .or_else(|| glyph.layers.values().next())
         .map_or(0.0, |layer| layer.advance_width);
     glyph.layers.entry(master).or_insert_with(|| Layer {
+        anchors: Vec::new(),
         advance_width,
         paths: Vec::new(),
         components: Vec::new(),

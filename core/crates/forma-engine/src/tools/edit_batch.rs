@@ -28,24 +28,26 @@ use crate::tools::mutate::{
 };
 use crate::tools::plans::OrPlan;
 use crate::tools::steps::Steps;
-use crate::tools::{components, font, geometry, glyphs, kerning, metrics, outlines, stroke};
+use crate::tools::{
+    anchors, components, features, font, geometry, glyphs, kerning, metrics, outlines, stroke,
+};
 
 /// `edit_batch`.
 pub(crate) const SPEC: CommandSpec = CommandSpec {
     name: "edit_batch",
     title: "Edit in batch",
     description: concat!(
-        "Apply several operations to `doc`: all apply or none does, as one undoable \
-         transaction with one new `rev`. Each item of `ops` is {\"tool\", \"args\"}: `tool` is \
+        "Apply several operations to `doc` as one undoable transaction (all or none, one new \
+         `rev`). Each item of `ops` is {\"tool\", \"args\"}: `tool` is \
          font_set_info, font_set_vertical_metrics, \
          glyph_create, glyph_update, glyph_delete, glyph_set_outline, contour_edit, \
          nodes_edit, metrics_set, geometry_fix, component_set, glyph_compose, glyph_decompose, \
-         glyph_stroke, remove_overlap or kerning_set, and `args` are that tool's arguments without \
-         `doc` and `base_rev`. Operations run in order, each on the previous result. A \
-         failing one is named by `details.op_index`. At most 2000 operations. \
-         A batch that destroys data (as glyph_delete does) or touches more than 20 entities \
-         (glyphs, kerning pairs or groups) may require approval depending on the server policy \
-         (APPROVAL_REQUIRED with a plan; `dry_run: true` only returns the plan).",
+         glyph_stroke, remove_overlap, kerning_set, anchor_set, anchors_auto or features_set; \
+         `args` are its arguments without `doc` and `base_rev`. Operations run in order, each \
+         on the previous result; a failing one is named by `details.op_index`. At most 2000. \
+         A batch that destroys data (e.g. glyph_delete) or touches more than 20 entities \
+         (glyphs, kerning pairs or groups) may need approval, per the server policy \
+         (APPROVAL_REQUIRED with a plan; `dry_run: true` returns only the plan).",
         base_rev_note!()
     ),
     toolset: Toolset::Core,
@@ -124,6 +126,12 @@ pub enum BatchTool {
     RemoveOverlap,
     /// `kerning_set`.
     KerningSet,
+    /// `anchor_set`.
+    AnchorSet,
+    /// `anchors_auto`.
+    AnchorsAuto,
+    /// `features_set`.
+    FeaturesSet,
 }
 
 /// Parses `args` into a tool's own arguments and translates them.
@@ -161,6 +169,9 @@ fn translate(tool: BatchTool, font: &Font, args: &Value) -> Result<Translation, 
         BatchTool::GlyphStroke => translate_with(font, args, stroke::glyph_stroke_commands),
         BatchTool::RemoveOverlap => translate_with(font, args, geometry::remove_overlap_commands),
         BatchTool::KerningSet => translate_with(font, args, kerning::kerning_set_commands),
+        BatchTool::AnchorSet => translate_with(font, args, anchors::anchor_set_commands),
+        BatchTool::AnchorsAuto => translate_with(font, args, anchors::anchors_auto_commands),
+        BatchTool::FeaturesSet => translate_with(font, args, features::features_set_commands),
     }
 }
 
@@ -341,7 +352,10 @@ mod tests {
             "glyph_decompose",
             "glyph_stroke",
             "remove_overlap",
-            "kerning_set"
+            "kerning_set",
+            "anchor_set",
+            "anchors_auto",
+            "features_set"
         ]))
         .expect("tool names");
         for tool in tools {

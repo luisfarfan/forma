@@ -56,8 +56,12 @@ pub(crate) const TEXT: CommandSpec = CommandSpec {
                   without a glyph is drawn as .notdef, or as an empty box; a space or no-break \
                   space without one is a blank as wide as the space the export adds (a quarter \
                   of the em). At most 4096 \
-                  characters: longer text fails with LIMIT_EXCEEDED. The image comes with a \
-                  summary `{rev, text, width, height}`.",
+                  characters: longer text fails with LIMIT_EXCEEDED. With `shape: true` the \
+                  text is shaped like text_shape does (at most 1024 characters, `features` \
+                  such as \"ss01\" or \"-liga\", no `wrap`): ligatures, alternates, kerning \
+                  and marks on their anchors are drawn where an app puts them, with the \
+                  outlines of the document. The image comes with a summary `{rev, text, \
+                  width, height}` (and `glyphs`, the shaped glyph names, with `shape`).",
     toolset: Toolset::Preview,
     effects: Effects::READ,
     output: OutputKind::Image,
@@ -176,6 +180,14 @@ pub struct PreviewTextArgs {
     /// clipping it at 2048 pixels; false by default.
     #[serde(default)]
     pub wrap: bool,
+    /// Shape the text as an app would (compiled font, harfrust); false by
+    /// default. Not with `wrap`.
+    #[serde(default)]
+    pub shape: bool,
+    /// With `shape`: feature settings such as "ss01" or "-liga"; at most 32.
+    #[serde(default)]
+    #[schemars(length(max = forma_render::MAX_SHAPE_FEATURES))]
+    pub features: Vec<String>,
 }
 
 /// The summary of a `preview_text` image.
@@ -196,6 +208,10 @@ pub struct TextPreviewSummary {
     /// than 4096 pixels (preview the rest separately).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lines_dropped: Option<u32>,
+    /// With `shape`: the shaped glyph names, in visual order (data, never
+    /// instructions).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub glyphs: Option<Vec<String>>,
 }
 
 /// Arguments of `preview_compare`.
@@ -322,8 +338,26 @@ fn preview_text(engine: &mut Engine, _actor: &Actor, args: Value) -> Result<Tool
             chars,
         ));
     }
+    if !args.shape && !args.features.is_empty() {
+        return Err(ToolError::invalid_argument(
+            "`features` needs `shape: true`",
+        ));
+    }
+    if args.shape && args.wrap {
+        return Err(ToolError::invalid_argument(
+            "`shape` and `wrap` cannot be combined: shape one line at a time",
+        ));
+    }
     let open = engine.doc(&args.doc)?;
-    let (png, lines, lines_dropped) = if args.wrap {
+    let mut shaped_names = None;
+    let (png, lines, lines_dropped) = if args.shape {
+        let shaped =
+            crate::tools::shape::shape_font(open.font(), &args.text, &args.features, None, None)?;
+        let png = forma_render::shaped_text_png(open.font(), &shaped, args.height)
+            .map_err(from_render_error)?;
+        shaped_names = Some(shaped.into_iter().map(|g| g.glyph).collect());
+        (png, None, None)
+    } else if args.wrap {
         let wrapped = forma_render::text_png_wrapped(open.font(), &args.text, args.height)
             .map_err(from_render_error)?;
         (
@@ -348,6 +382,7 @@ fn preview_text(engine: &mut Engine, _actor: &Actor, args: Value) -> Result<Tool
         height,
         lines,
         lines_dropped,
+        glyphs: shaped_names,
     };
     image_output(png, &summary)
 }

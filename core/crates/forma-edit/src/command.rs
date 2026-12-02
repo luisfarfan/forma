@@ -16,7 +16,8 @@ use std::str::FromStr;
 
 use forma_geometry::IssueKind;
 use forma_model::{
-    Embedding, Font, GlyphId, KernRef, KernSide, MasterId, Path, PathId, Provenance, Transform,
+    Anchor, Embedding, Font, GlyphId, KernRef, KernSide, MasterId, Path, PathId, Provenance,
+    Transform,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -301,7 +302,7 @@ pub enum Command {
     /// edge of the outline plus `rsb`. `advance_width` sets the advance width
     /// directly. At least one must be given; `advance_width` and `rsb` cannot
     /// be combined; `lsb` and `rsb` need a glyph with an outline. `lsb` is
-    /// applied first.
+    /// applied first, and moves the anchors of the layer with the outline.
     SetMetrics {
         /// The glyph to change.
         glyph: GlyphRef,
@@ -464,5 +465,26 @@ pub enum Command {
         /// The new provenance; its measurements must be finite, and scores
         /// and overlaps within 0 to 1.
         provenance: Option<Provenance>,
+    },
+    /// Replaces the anchors of a glyph in one master. Anchors are not part of
+    /// the design: an approval stands. Setting the anchors the layer already
+    /// has changes nothing (the glyph is not touched). Names must be valid
+    /// and unique, coordinates finite, and at most 64 anchors.
+    SetAnchors {
+        /// The glyph to change.
+        glyph: GlyphRef,
+        /// The master to change.
+        master: Option<MasterId>,
+        /// The new anchors, in order.
+        anchors: Vec<Anchor>,
+    },
+    /// Sets the font's hand-written feature code, whether features are
+    /// generated from glyph names, or both. At least one must be given. The
+    /// code is stored as given (callers check it first); at most 256 KiB.
+    SetFeatures {
+        /// The new feature code (Adobe feature file syntax).
+        code: Option<String>,
+        /// Whether features are generated from glyph names.
+        automatic: Option<bool>,
     },
 }

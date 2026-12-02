@@ -1,0 +1,3 @@
+feature aalt {
+    sub A from [A.ss01 A.alt];
+} aalt;

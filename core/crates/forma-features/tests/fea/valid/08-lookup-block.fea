@@ -1,0 +1,6 @@
+lookup ALTS {
+    sub A by A.alt;
+} ALTS;
+feature salt {
+    lookup ALTS;
+} salt;

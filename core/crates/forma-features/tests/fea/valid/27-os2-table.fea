@@ -1,0 +1,4 @@
+table OS/2 {
+    TypoAscender 800;
+    TypoDescender -200;
+} OS/2;

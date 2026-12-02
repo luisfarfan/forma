@@ -1,0 +1,6 @@
+lookup TO_ALT {
+    sub A by A.alt;
+} TO_ALT;
+feature calt {
+    sub A' lookup TO_ALT B;
+} calt;

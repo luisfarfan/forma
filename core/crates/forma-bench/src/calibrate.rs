@@ -469,6 +469,7 @@ fn traced_font(case: &CorpusCase) -> Result<Option<Font>, BenchError> {
                 layers: BTreeMap::from([(
                     master,
                     Layer {
+                        anchors: Vec::new(),
                         advance_width: s.traced.advance_width,
                         paths: s.traced.paths,
                         components: Vec::new(),

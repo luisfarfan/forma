@@ -90,6 +90,7 @@ fn contours() -> impl Strategy<Value = Vec<Contour>> {
 
 fn layer() -> impl Strategy<Value = Layer> {
     (finite(), contours()).prop_map(|(advance_width, paths)| Layer {
+        anchors: Vec::new(),
         advance_width,
         paths,
         components: Vec::new(),
@@ -367,6 +368,7 @@ fn arb_font() -> impl Strategy<Value = Font> {
                 }
 
                 Font {
+                    features: forma_model::Features::default(),
                     id: FontId(Uuid::from_u128(font_id)),
                     info: FontInfo {
                         family_name,

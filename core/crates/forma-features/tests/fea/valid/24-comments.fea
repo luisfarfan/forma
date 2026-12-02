@@ -1,0 +1,4 @@
+# A comment.
+feature liga { # trailing
+    sub f i by f_i; # done
+} liga;

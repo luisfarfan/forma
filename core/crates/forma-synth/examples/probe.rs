@@ -36,6 +36,7 @@ fn main() {
                         layers: [(
                             master,
                             forma_model::Layer {
+                                anchors: Vec::new(),
                                 advance_width: advance,
                                 paths: paths.clone(),
                                 components: vec![],

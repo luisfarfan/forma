@@ -554,6 +554,7 @@ fn reverted(current: &Font, before: &Font, touched: &BTreeSet<EntityKey>) -> Fon
                 let value = before.kerning.pair(*master, *first, *second);
                 font.kerning.set_pair(*master, *first, *second, value);
             }
+            EntityKey::Features => font.features = before.features.clone(),
         }
     }
     font.glyph_order = reconciled_order(&font, &before.glyph_order, &restored);

@@ -878,6 +878,7 @@ mod tests {
         for (name, svg) in [("H", H), ("O", O), ("bar1", BAR), ("bar2", BAR)] {
             let id = GlyphId::new();
             let layer = Layer {
+                anchors: Vec::new(),
                 advance_width: 700.0,
                 paths: paths_from_svg(svg, CoordinateSystem::Font).expect("svg"),
                 components: Vec::new(),

@@ -8,7 +8,7 @@ use vello_cpu::kurbo::{Affine, BezPath, Point};
 use crate::draw::{
     BLACK, Canvas, check_scale, check_size, degenerate, flat_paths, metrics_of, outline,
 };
-use crate::{MAX_TEXT_WIDTH, RenderError};
+use crate::{MAX_TEXT_WIDTH, RenderError, ShapedGlyph};
 
 /// The blank space at each end of the line, as a fraction of its height.
 const SIDE_MARGIN: f64 = 0.1;
@@ -157,7 +157,8 @@ pub fn text_png_wrapped(font: &Font, text: &str, height: u32) -> Result<WrappedT
 /// A line of text laid out: the glyphs and where each goes.
 struct Line {
     placed: Vec<Placed>,
-    items: Vec<(usize, f64)>,
+    /// Which glyph of `placed`, its x and how far it is raised, in pixels.
+    items: Vec<(usize, f64, f64)>,
     scale: f64,
     baseline: f64,
     /// The pen position after the last glyph plus the margin, in pixels.
@@ -180,11 +181,136 @@ impl Line {
 
     /// Draws the line with its top at `top` pixels.
     fn draw(&self, canvas: &mut Canvas, top: f64) {
-        for &(index, x) in &self.items {
-            let to_px = Affine::new([self.scale, 0.0, 0.0, -self.scale, x, top + self.baseline]);
+        for &(index, x, rise) in &self.items {
+            let to_px = Affine::new([
+                self.scale,
+                0.0,
+                0.0,
+                -self.scale,
+                x,
+                top + self.baseline - rise,
+            ]);
             canvas.fill(&self.placed[index].path, to_px, BLACK);
         }
     }
+}
+
+/// Renders shaped glyphs (from [`shape_binary`](crate::shape_binary)) as a
+/// PNG like [`text_png`]: each glyph is drawn with the model's outline in
+/// the default master, at the position and with the advance the shaper
+/// gave. A name the model lacks is the blank space for `space` and the
+/// `.notdef` glyph (or the missing-character box) otherwise.
+///
+/// # Errors
+///
+/// As [`text_png`]; `InvalidText` when `glyphs` is empty.
+pub fn shaped_text_png(
+    font: &Font,
+    glyphs: &[ShapedGlyph],
+    height: u32,
+) -> Result<Vec<u8>, RenderError> {
+    let height_px = check_size(height)?;
+    if glyphs.is_empty() {
+        return Err(RenderError::InvalidText);
+    }
+    let frame = frame(font, height)?;
+    let margin = f64::from(height) * SIDE_MARGIN;
+    let max_width = f64::from(MAX_TEXT_WIDTH);
+    let mut placed = vec![frame.fallback(font)?];
+    let mut index_of: HashMap<&str, usize> = HashMap::new();
+    let mut items = Vec::new();
+    let mut pen = margin;
+    for shaped in glyphs.iter().take(MAX_LAID_OUT_CHARS) {
+        if pen >= max_width {
+            break;
+        }
+        let index = match index_of.get(shaped.glyph.as_str()) {
+            Some(&index) => index,
+            None => {
+                let found = match font.glyph_by_name(&shaped.glyph) {
+                    Some(glyph) => place(font, glyph, frame.master)?,
+                    None => None,
+                };
+                let index = match found {
+                    Some(p) => {
+                        placed.push(p);
+                        placed.len() - 1
+                    }
+                    None if shaped.glyph == "space" => {
+                        placed.push(Placed {
+                            id: None,
+                            path: BezPath::new(),
+                            advance: 0.0,
+                        });
+                        placed.len() - 1
+                    }
+                    None => 0,
+                };
+                index_of.insert(&shaped.glyph, index);
+                index
+            }
+        };
+        let x = pen + f64::from(shaped.x_offset) * frame.scale;
+        items.push((index, x, f64::from(shaped.y_offset) * frame.scale));
+        pen += f64::from(shaped.x_advance) * frame.scale;
+    }
+    let line = Line {
+        placed,
+        items,
+        scale: frame.scale,
+        baseline: frame.baseline,
+        pen_end: pen + margin,
+    };
+    let width = line.width_px()?;
+    let mut canvas = Canvas::new(width, height_px);
+    line.draw(&mut canvas, 0.0);
+    canvas.finish()
+}
+
+/// How a line of `height` pixels maps font units.
+struct Frame {
+    master: Option<MasterId>,
+    cap_height: f64,
+    scale: f64,
+    baseline: f64,
+}
+
+impl Frame {
+    /// The glyph drawn for a missing one: `.notdef`, or a hollow box.
+    fn fallback(&self, font: &Font) -> Result<Placed, RenderError> {
+        Ok(match font.glyph_by_name(".notdef") {
+            Some(glyph) => place(font, glyph, self.master)?,
+            None => None,
+        }
+        .unwrap_or_else(|| missing_box(font, self.cap_height)))
+    }
+}
+
+/// The frame of a line of `height` pixels (see [`text_png`]).
+fn frame(font: &Font, height: u32) -> Result<Frame, RenderError> {
+    if font.units_per_em == 0 {
+        return Err(degenerate("the font has 0 units per em"));
+    }
+    let master = font.masters.first().map(|m| m.id);
+    let metrics = metrics_of(font, master);
+    let span = metrics.ascender - metrics.descender;
+    if !(span.is_finite() && span > 0.0) {
+        return Err(degenerate(&format!(
+            "the extent from descender {} to ascender {} is {span}",
+            metrics.descender, metrics.ascender
+        )));
+    }
+    let scale = check_scale(f64::from(height) / span, "the line height")?;
+    let baseline = metrics.ascender * scale;
+    if !baseline.is_finite() {
+        return Err(degenerate("the baseline position is not finite"));
+    }
+    Ok(Frame {
+        master,
+        cap_height: metrics.cap_height,
+        scale,
+        baseline,
+    })
 }
 
 /// Lays out one line of text (see [`text_png`]).
@@ -230,7 +356,7 @@ fn layout(font: &Font, text: &str, height: u32) -> Result<Line, RenderError> {
     };
     let mut placed = vec![fallback, blank];
     let mut index_of: HashMap<char, usize> = HashMap::new();
-    let mut items: Vec<(usize, f64)> = Vec::new();
+    let mut items: Vec<(usize, f64, f64)> = Vec::new();
     let mut pen = margin;
     let mut previous: Option<usize> = None;
     for ch in text.chars().take(MAX_LAID_OUT_CHARS) {
@@ -267,7 +393,7 @@ fn layout(font: &Font, text: &str, height: u32) -> Result<Line, RenderError> {
             }
         }
         previous = Some(index);
-        items.push((index, pen));
+        items.push((index, pen, 0.0));
         pen += placed[index].advance * scale;
     }
 

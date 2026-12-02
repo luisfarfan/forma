@@ -53,6 +53,7 @@ pub fn add_glyph(
     layers.insert(
         font.masters[0].id,
         Layer {
+            anchors: Vec::new(),
             advance_width: advance,
             paths,
             components,

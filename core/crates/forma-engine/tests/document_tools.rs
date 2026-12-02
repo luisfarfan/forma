@@ -124,6 +124,12 @@ fn registry_order_and_names_match_spec() {
         "style_extract",
         "glyph_synthesize",
         "metrics_fit",
+        "anchor_set",
+        "anchors_auto",
+        "features_get",
+        "features_set",
+        "features_generate",
+        "text_shape",
     ];
     let names: Vec<&str> = registry().iter().map(|spec| spec.name).collect();
     assert_eq!(names, expected);
@@ -214,6 +220,12 @@ fn implemented_schemas_deny_unknown_fields_and_describe_results() {
         "style_extract",
         "glyph_synthesize",
         "metrics_fit",
+        "anchor_set",
+        "anchors_auto",
+        "features_get",
+        "features_set",
+        "features_generate",
+        "text_shape",
     ];
     for name in implemented {
         let spec = forma_engine::find(name).expect("registered");
@@ -290,6 +302,9 @@ fn toolsets_effects_and_outputs_match_rulings() {
             "preview_sheet" => Preview,
             "font_from_image" => Trace,
             "style_extract" | "glyph_synthesize" => Synthesis,
+            "anchor_set" | "anchors_auto" => Components,
+            "features_get" | "features_set" | "features_generate" => Features,
+            "text_shape" => Preview,
             other => panic!("unexpected tool {other}"),
         }
     };
@@ -316,6 +331,9 @@ fn toolsets_effects_and_outputs_match_rulings() {
         "glyph_measure",
         "preview_sheet",
         "style_extract",
+        "features_get",
+        "features_generate",
+        "text_shape",
     ];
     // Every tool that can require approval for being destructive (MCP's
     // "may perform destructive updates"); the engine enforces approvals
@@ -338,6 +356,7 @@ fn toolsets_effects_and_outputs_match_rulings() {
         "image_trace",
         "font_from_image",
         "glyph_synthesize",
+        "features_set",
     ];
     let images = [
         "preview_glyph",
@@ -483,7 +502,8 @@ fn capabilities_report_limits() {
             "components",
             "kerning",
             "trace",
-            "synthesis"
+            "synthesis",
+            "features"
         ])
     );
     assert_eq!(
@@ -591,7 +611,7 @@ fn read_only_mode_allows_closing_documents() {
 fn toolsets_can_be_disabled() {
     let root = TempDir::new().expect("tempdir");
     let all = engine_with(&[root.path()]);
-    assert_eq!(all.enabled_specs().len(), 56);
+    assert_eq!(all.enabled_specs().len(), 62);
     assert_eq!(all.enabled_toolsets(), Toolset::ALL.to_vec());
 
     let mut engine = Engine::new(EngineConfig {

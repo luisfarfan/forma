@@ -1,0 +1,4 @@
+feature kern {
+    ignore pos A' A;
+    pos A' B -5;
+} kern;

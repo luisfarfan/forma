@@ -24,6 +24,10 @@ use uuid::Uuid;
 /// The file that marks a folder as a UFO.
 const METAINFO_FILE: &str = "metainfo.plist";
 
+/// The key of `lib.plist` that holds the `GDEF` class of each glyph, so the
+/// compiler never guesses it from glyph names (ADR 0013).
+const CATEGORIES_KEY: &str = "public.openTypeCategories";
+
 /// The key of `lib.plist` that holds the glyph order.
 const GLYPH_ORDER_KEY: &str = "public.glyphOrder";
 
@@ -54,6 +58,24 @@ pub enum InteropError {
     /// library's description and the kind of that error.
     #[error("I/O error: {0}")]
     Io(#[from] io::Error),
+    /// The font's feature code does not compile against its exported
+    /// glyphs; the diagnostics say where.
+    #[error("the feature code does not compile: {}", describe_diagnostics(.0))]
+    Features(Vec<forma_features::Diagnostic>),
+}
+
+/// The first diagnostics, as `line L, column C: message`.
+fn describe_diagnostics(diagnostics: &[forma_features::Diagnostic]) -> String {
+    let shown: Vec<String> = diagnostics
+        .iter()
+        .take(3)
+        .map(|d| format!("line {}, column {}: {}", d.line, d.column, d.message))
+        .collect();
+    let mut text = shown.join("; ");
+    if diagnostics.len() > shown.len() {
+        text.push_str(&format!(" (and {} more)", diagnostics.len() - shown.len()));
+    }
+    text
 }
 
 /// Writes one master of `font` as a UFO 3 folder at `dir`.
@@ -124,6 +146,9 @@ fn build_ufo(font: &Font, master_id: MasterId) -> Result<norad::Font, InteropErr
 
     let mut ufo = norad::Font::new();
 
+    let features = forma_features::combine(font).map_err(InteropError::Features)?;
+    let categories = forma_features::categories(font);
+
     let mut glyph_order = Vec::new();
     for glyph in exported_glyphs(font) {
         let layer = glyph
@@ -133,10 +158,25 @@ fn build_ufo(font: &Font, master_id: MasterId) -> Result<norad::Font, InteropErr
                 glyph: glyph.name.clone(),
                 master: master_id,
             })?;
-        ufo.default_layer_mut()
-            .insert_glyph(ufo_glyph(font, glyph, layer, master_id)?);
+        let mut out = ufo_glyph(font, glyph, layer, master_id)?;
+        // A combining mark takes no room: the mark feature places it.
+        if categories.get(&glyph.name) == Some(&forma_features::Category::Mark) {
+            out.width = 0.0;
+        }
+        ufo.default_layer_mut().insert_glyph(out);
         glyph_order.push(glyph.name.clone());
     }
+    ufo.features = features;
+    let mut classes = norad::Plist::new();
+    for (name, category) in &categories {
+        let class = match category {
+            forma_features::Category::Mark => "mark",
+            forma_features::Category::Ligature => "ligature",
+            _ => "base",
+        };
+        classes.insert(name.clone(), class.to_owned().into());
+    }
+    ufo.lib.insert(CATEGORIES_KEY.to_owned(), classes.into());
 
     // The property list value types come from a crate that norad does not
     // re-export: the element type is inferred from the only conversion a list
@@ -322,6 +362,17 @@ fn ufo_glyph(
         .iter()
         .map(|path| ufo_contour(&glyph.name, path))
         .collect::<Result<_, _>>()?;
+    for anchor in &layer.anchors {
+        let name =
+            Name::new(&anchor.name).map_err(|error| InteropError::Norad(error.to_string()))?;
+        out.anchors.push(norad::Anchor::new(
+            anchor.x,
+            anchor.y,
+            Some(name),
+            None,
+            None,
+        ));
+    }
 
     // A component of an exported base is written as a component. A base that
     // is not exported is not in the UFO, so it is drawn into the glyph.

@@ -10,4 +10,7 @@ description = "FORMA deterministic CPU previews: glyph and text images (PNG) and
 forma-model = { path = "../forma-model" }
 forma-geometry = { path = "../forma-geometry" }
 vello_cpu = { workspace = true }
+harfrust = { workspace = true }
+# The `post` table of a compiled font, for the names of shaped glyphs.
+read-fonts = { workspace = true }
 thiserror = { workspace = true }

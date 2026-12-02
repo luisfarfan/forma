@@ -70,6 +70,7 @@ fn glyph(font: &Font, name: &str, unicodes: &[u32], advance: f64, paths: Vec<Pat
     layers.insert(
         master,
         Layer {
+            anchors: Vec::new(),
             advance_width: advance,
             paths,
             components: Vec::new(),

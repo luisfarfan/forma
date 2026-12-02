@@ -13,9 +13,9 @@ use forma_model::Actor;
 use crate::engine::Engine;
 use crate::errors::ToolError;
 use crate::tools::{
-    capabilities, charset, components, document, edit_batch, export, font, geometry, glyphs,
-    history, kerning, metrics, metrics_fit, outlines, pipeline, plans, preview, quality, sheet,
-    stroke, synth, trace,
+    anchors, capabilities, charset, components, document, edit_batch, export, features, font,
+    geometry, glyphs, history, kerning, metrics, metrics_fit, outlines, pipeline, plans, preview,
+    quality, shape, sheet, stroke, synth, trace,
 };
 
 /// A group of related tools that a facade can enable or disable together.
@@ -50,11 +50,13 @@ pub enum Toolset {
     /// Style synthesis: measuring a font's style and making the glyphs it
     /// lacks in that style.
     Synthesis,
+    /// OpenType feature code: reading, setting and generating it.
+    Features,
 }
 
 impl Toolset {
     /// Every toolset, in the order the registry introduces them.
-    pub const ALL: [Toolset; 12] = [
+    pub const ALL: [Toolset; 13] = [
         Self::Core,
         Self::Glyphs,
         Self::Geometry,
@@ -67,6 +69,7 @@ impl Toolset {
         Self::Kerning,
         Self::Trace,
         Self::Synthesis,
+        Self::Features,
     ];
 
     /// The serialized name, such as `"core"`.
@@ -85,6 +88,7 @@ impl Toolset {
             Self::Kerning => "kerning",
             Self::Trace => "trace",
             Self::Synthesis => "synthesis",
+            Self::Features => "features",
         }
     }
 }
@@ -177,7 +181,7 @@ pub struct CommandSpec {
 }
 
 /// Every command, in the exact registration order of the public API.
-static REGISTRY: [CommandSpec; 56] = [
+static REGISTRY: [CommandSpec; 62] = [
     // core
     capabilities::SPEC,
     document::CREATE,
@@ -248,6 +252,13 @@ static REGISTRY: [CommandSpec; 56] = [
     synth::SYNTHESIZE,
     // production fonts (Hito 2.6)
     metrics_fit::SPEC,
+    // anchors, features and shaping (Hito 3)
+    anchors::SET,
+    anchors::AUTO,
+    features::GET,
+    features::SET,
+    features::GENERATE,
+    shape::SPEC,
 ];
 
 /// The tools of the `image-font` profile, in registry order: what turning

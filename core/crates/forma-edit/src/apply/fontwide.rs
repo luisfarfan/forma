@@ -275,3 +275,29 @@ pub(super) fn set_vertical_metrics(
     metrics.cap_height = cap_height.unwrap_or(metrics.cap_height);
     Ok(BTreeSet::from([EntityKey::VerticalMetrics(master)]))
 }
+
+/// Sets the feature code, the automatic switch, or both; see
+/// [`Command::SetFeatures`](crate::Command::SetFeatures).
+pub(super) fn set_features(
+    font: &mut Font,
+    code: Option<&str>,
+    automatic: Option<bool>,
+) -> Result<Touched, EditError> {
+    if code.is_none() && automatic.is_none() {
+        return Err(EditError::InvalidArgument(
+            "nothing to set: give code or automatic".into(),
+        ));
+    }
+    let mut features = font.features.clone();
+    if let Some(code) = code {
+        code.clone_into(&mut features.code);
+    }
+    if let Some(automatic) = automatic {
+        features.automatic = automatic;
+    }
+    if features == font.features {
+        return Ok(Touched::new());
+    }
+    font.features = features;
+    Ok(BTreeSet::from([EntityKey::Features]))
+}

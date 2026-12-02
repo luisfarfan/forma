@@ -10,6 +10,7 @@ description = "FORMA validation: model and compiled-binary checks behind a stabl
 forma-model = { path = "../forma-model" }
 forma-geometry = { path = "../forma-geometry" }
 forma-compile = { path = "../forma-compile" }
+forma-features = { path = "../forma-features" }
 read-fonts = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }

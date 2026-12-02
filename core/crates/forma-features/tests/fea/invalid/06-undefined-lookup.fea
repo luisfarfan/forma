@@ -1,0 +1,4 @@
+# expect: 3:12
+feature salt {
+    lookup MISSING;
+} salt;

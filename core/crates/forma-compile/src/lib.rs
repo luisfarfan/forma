@@ -61,6 +61,10 @@ pub enum CompileError {
     /// Writing the temporary compiler input failed.
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
+    /// The font's feature code does not compile against the exported
+    /// glyphs; each diagnostic has its line and column in the code.
+    #[error("the feature code does not compile ({} problems)", .0.len())]
+    Features(Vec<forma_features::Diagnostic>),
 }
 
 /// Compiles the default master of `font` to `format`.
@@ -78,6 +82,7 @@ pub enum CompileError {
 /// # Errors
 ///
 /// - [`CompileError::Preflight`] if the preflight rejects the font;
+/// - [`CompileError::Features`] if the feature code does not compile;
 /// - [`CompileError::Io`] if the temporary UFO cannot be written;
 /// - [`CompileError::Fontc`] if fontc fails (including if it panics);
 /// - [`CompileError::Woff2`] if WOFF2 compression fails.

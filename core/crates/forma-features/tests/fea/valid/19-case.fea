@@ -1,0 +1,3 @@
+feature case {
+    sub hyphen by hyphen.case;
+} case;

@@ -1,0 +1,6 @@
+feature onum {
+    sub [one two] by [one.onum two.onum];
+} onum;
+feature tnum {
+    sub one by one.tnum;
+} tnum;

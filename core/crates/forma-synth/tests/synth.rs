@@ -89,6 +89,7 @@ fn add_with(
             layers: BTreeMap::from([(
                 master,
                 Layer {
+                    anchors: Vec::new(),
                     advance_width: width + 100.0,
                     paths: forma_geometry::transform_paths(
                         &paths,

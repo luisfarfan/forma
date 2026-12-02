@@ -1,0 +1,4 @@
+# expect: 2:9
+feature ligatures {
+    sub f i by f_i;
+} ligatures;

@@ -390,6 +390,7 @@ fn erases_data(before: &Font, after: &Font, touched: &BTreeSet<EntityKey>) -> bo
             before.kerning.pair(*master, *first, *second).is_some()
                 && after.kerning.pair(*master, *first, *second).is_none()
         }
+        EntityKey::Features => !before.features.code.is_empty() && after.features.code.is_empty(),
         EntityKey::FontInfo | EntityKey::VerticalMetrics(_) | EntityKey::GlyphOrder => false,
     })
 }

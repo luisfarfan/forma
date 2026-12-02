@@ -1,0 +1,4 @@
+markClass acutecomb <anchor 0 500> @TOP;
+feature mkmk {
+    pos mark gravecomb <anchor 0 700> mark @TOP;
+} mkmk;

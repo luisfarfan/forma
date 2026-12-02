@@ -1,0 +1,4 @@
+markClass acutecomb <anchor 0 500> @TOP;
+feature mark {
+    pos base [a e o] <anchor 250 520> mark @TOP;
+} mark;

@@ -164,6 +164,7 @@ fn record_of(
     // Every kind of entity is placed explicitly, so that a new kind cannot
     // be left out of the journal unnoticed.
     let (mut info, mut masters, mut order, mut kerning) = (false, false, false, false);
+    let mut features = false;
     let mut glyphs = Vec::new();
     for key in touched {
         match key {
@@ -174,6 +175,7 @@ fn record_of(
                 glyphs.push((*id, font.glyphs.get(id).map(|glyph| (**glyph).clone())));
             }
             EntityKey::KerningGroup(_) | EntityKey::KerningPair(..) => kerning = true,
+            EntityKey::Features => features = true,
         }
     }
     JournalRecord {
@@ -187,6 +189,7 @@ fn record_of(
         glyph_order: order.then(|| font.glyph_order.clone()),
         glyphs,
         kerning: kerning.then(|| font.kerning.clone()),
+        features: features.then(|| font.features.clone()),
     }
 }
 

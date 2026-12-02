@@ -1,0 +1,4 @@
+# expect: 4:3
+feature liga {
+    sub f i by f_i;
+} lig2;

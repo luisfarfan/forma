@@ -9,6 +9,7 @@ description = "FORMA interchange with other font tools: UFO export"
 [dependencies]
 forma-geometry = { path = "../forma-geometry" }
 forma-model = { path = "../forma-model" }
+forma-features = { path = "../forma-features" }
 norad = { workspace = true }
 thiserror = { workspace = true }
 uuid = { workspace = true }

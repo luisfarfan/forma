@@ -1,0 +1,6 @@
+feature ss01 {
+    sub A by A.ss01;
+} ss01;
+feature aalt {
+    feature ss01;
+} aalt;

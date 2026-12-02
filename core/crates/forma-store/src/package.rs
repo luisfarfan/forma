@@ -645,6 +645,7 @@ mod tests {
             smooth: false,
         };
         Layer {
+            anchors: Vec::new(),
             advance_width,
             paths: vec![Contour {
                 id: PathId(1),

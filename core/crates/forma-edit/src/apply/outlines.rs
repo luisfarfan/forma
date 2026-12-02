@@ -151,6 +151,7 @@ pub(super) fn set_metrics(
     let mut paths = layer.paths.clone();
     let mut components = layer.components.clone();
     let mut advance = layer.advance_width;
+    let mut anchor_dx = 0.0;
 
     if let Some(lsb) = lsb {
         let rect = bbox(&outline).ok_or_else(no_outline)?;
@@ -159,6 +160,7 @@ pub(super) fn set_metrics(
         for component in &mut components {
             component.transform.dx += dx;
         }
+        anchor_dx = dx;
         outline = shifted(&outline, dx);
         advance += dx;
     }
@@ -182,6 +184,10 @@ pub(super) fn set_metrics(
     layer.paths = paths;
     layer.components = components;
     layer.advance_width = advance;
+    // Anchors belong to the outline: a side bearing change moves them along.
+    for anchor in &mut layer.anchors {
+        anchor.x += anchor_dx;
+    }
     Ok(BTreeSet::from([EntityKey::Glyph(id)]))
 }
 

@@ -28,6 +28,7 @@ fn font_with_em(paths: Vec<Path>, units_per_em: u16) -> (Font, GlyphId, MasterId
     layers.insert(
         master,
         Layer {
+            anchors: Vec::new(),
             advance_width: 600.0,
             paths,
             components: Vec::new(),

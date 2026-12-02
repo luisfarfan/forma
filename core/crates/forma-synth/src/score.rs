@@ -161,6 +161,7 @@ pub(crate) fn score_with(
             layers: BTreeMap::from([(
                 kit.master,
                 Layer {
+                    anchors: Vec::new(),
                     advance_width: ink_width,
                     paths: paths.to_vec(),
                     components: Vec::new(),

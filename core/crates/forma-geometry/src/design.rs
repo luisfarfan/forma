@@ -165,6 +165,7 @@ mod tests {
             layers: BTreeMap::from([(
                 master,
                 Layer {
+                    anchors: Vec::new(),
                     advance_width: 500.0,
                     paths,
                     components,

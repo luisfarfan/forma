@@ -1,0 +1,5 @@
+# expect: 2:14
+@caps = [A B Q];
+feature kern {
+    pos @caps one -10;
+} kern;

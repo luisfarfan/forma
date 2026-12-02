@@ -149,6 +149,7 @@ pub fn add_glyph_with_id(
             (
                 m.id,
                 Layer {
+                    anchors: Vec::new(),
                     advance_width,
                     paths: paths.clone(),
                     components: Vec::new(),

@@ -1,0 +1,4 @@
+@caps = [A - F];
+feature kern {
+    pos @caps one -10;
+} kern;
