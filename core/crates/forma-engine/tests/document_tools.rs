@@ -123,6 +123,7 @@ fn registry_order_and_names_match_spec() {
         "font_from_image",
         "style_extract",
         "glyph_synthesize",
+        "metrics_fit",
     ];
     let names: Vec<&str> = registry().iter().map(|spec| spec.name).collect();
     assert_eq!(names, expected);
@@ -212,6 +213,7 @@ fn implemented_schemas_deny_unknown_fields_and_describe_results() {
         "font_from_image",
         "style_extract",
         "glyph_synthesize",
+        "metrics_fit",
     ];
     for name in implemented {
         let spec = forma_engine::find(name).expect("registered");
@@ -263,6 +265,7 @@ fn toolsets_effects_and_outputs_match_rulings() {
             | "document_inspect"
             | "font_set_info"
             | "font_set_vertical_metrics"
+            | "metrics_fit"
             | "edit_batch"
             | "plan_commit"
             | "plan_discard" => Core,
@@ -588,7 +591,7 @@ fn read_only_mode_allows_closing_documents() {
 fn toolsets_can_be_disabled() {
     let root = TempDir::new().expect("tempdir");
     let all = engine_with(&[root.path()]);
-    assert_eq!(all.enabled_specs().len(), 55);
+    assert_eq!(all.enabled_specs().len(), 56);
     assert_eq!(all.enabled_toolsets(), Toolset::ALL.to_vec());
 
     let mut engine = Engine::new(EngineConfig {
@@ -635,9 +638,9 @@ fn toolsets_can_be_disabled() {
         .map(|spec| spec.name)
         .collect();
     assert_eq!(listed, expected);
-    assert_eq!(listed.len(), 18);
+    assert_eq!(listed.len(), 19);
     assert_eq!(listed.first(), Some(&"forma_capabilities"));
-    assert_eq!(listed.last(), Some(&"document_diff"));
+    assert_eq!(listed.last(), Some(&"metrics_fit"));
 
     // Combined with read-only mode.
     let read_only = Engine::new(EngineConfig {

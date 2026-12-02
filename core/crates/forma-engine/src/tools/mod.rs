@@ -25,6 +25,7 @@ pub mod inputs;
 pub mod kerning;
 pub(crate) mod limits;
 pub mod metrics;
+pub mod metrics_fit;
 pub mod mutate;
 pub mod outlines;
 pub(crate) mod page;

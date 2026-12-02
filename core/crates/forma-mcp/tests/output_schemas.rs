@@ -297,6 +297,12 @@ async fn every_output_validates_against_its_output_schema() {
             json!({ "doc": doc, "base_rev": r, "items": [{ "glyph": "A", "rsb": 30 }] }),
         )
         .await);
+    let r = rev(&c
+        .ok("metrics_fit", json!({ "doc": doc, "base_rev": r }))
+        .await);
+    let r = rev(&c
+        .planned("metrics_fit", json!({ "doc": doc, "base_rev": r }))
+        .await);
     // g2 is drawn: redrawing it off the grid needs a plan.
     let r = rev(&c
         .planned(
@@ -632,7 +638,7 @@ async fn every_output_validates_against_its_output_schema() {
         Vec::<&&String>::new(),
         "tools never validated"
     );
-    assert_eq!(declared.len(), 49, "{declared:?}");
+    assert_eq!(declared.len(), 50, "{declared:?}");
     let total: usize = c.validated.values().sum();
     assert!(total > 80, "{total} results validated");
     c.client.cancel().await.expect("close");

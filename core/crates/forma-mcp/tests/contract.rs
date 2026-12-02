@@ -230,7 +230,7 @@ async fn tools_list_snapshot() {
 }
 
 /// The number of tools of the public API (Hito 2.5 so far).
-const TOOL_COUNT: usize = 55;
+const TOOL_COUNT: usize = 56;
 
 #[tokio::test]
 async fn tool_count_matches_the_contract() {
@@ -475,7 +475,7 @@ async fn toolset_filter_limits_tools() {
         .filter(|spec| matches!(spec.toolset, Toolset::Core | Toolset::History))
         .map(|spec| spec.name)
         .collect();
-    assert_eq!(expected.len(), 18);
+    assert_eq!(expected.len(), 19);
     for era in ERAS {
         let client = connect(cfg.clone(), era).await;
         assert_eq!(names(&tools(&client).await), expected, "{era:?}");

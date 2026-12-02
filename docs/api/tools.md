@@ -4,7 +4,7 @@
 >
 > Los nombres, las descripciones y los schemas son exactamente los que un agente recibe en `tools/list` (en inglés, el idioma de los agentes). Para conectar un cliente, véase [`docs/guides/connect-agents.md`](../guides/connect-agents.md).
 
-Versión de la API: `1.0.0`. 55 herramientas, las mismas por MCP (`forma mcp`), por la CLI (`forma call <herramienta>`) y por la interfaz.
+Versión de la API: `1.0.0`. 56 herramientas, las mismas por MCP (`forma mcp`), por la CLI (`forma call <herramienta>`) y por la interfaz.
 
 ## Convenciones
 
@@ -90,6 +90,7 @@ Versión de la API: `1.0.0`. 55 herramientas, las mismas por MCP (`forma mcp`), 
 | [`font_from_image`](#font_from_image) | `trace` | destructiva | Font from image |
 | [`style_extract`](#style_extract) | `synthesis` | lectura | Extract style |
 | [`glyph_synthesize`](#glyph_synthesize) | `synthesis` | destructiva | Synthesize glyphs |
+| [`metrics_fit`](#metrics_fit) | `core` | escritura | Fit vertical metrics |
 
 ## Conjunto `core`
 
@@ -6348,6 +6349,74 @@ Make the glyphs of a character set profile that `doc` lacks (figures, punctuatio
     "base_rev"
   ],
   "title": "GlyphSynthesizeArgs",
+  "type": "object"
+}
+```
+
+</details>
+
+## Conjunto `core`
+
+Capacidades, ciclo de vida de los documentos, cambios a la fuente, lotes y planes. Siempre está habilitado.
+
+### `metrics_fit`
+
+**Fit vertical metrics**
+
+- Conjunto: `core`
+- Efectos: solo lectura: no · destructiva: no · idempotente: no
+- Resultado: JSON
+
+Set the ascender and descender of one master of `doc` from its outlines, so that the line height is the same in every app: capitals centered on a line of 125% of the em, grown to cover the tallest letter or digit (accented capitals included) and the deepest descender; a line above 130% is reported as LINE_HEIGHT_LOOSE in `notes`. Symbols do not loosen the line (Windows clipping is measured on export). `master` is a master id from document_inspect, the default master when omitted. `dry_run: true` returns the plan, whose summary has the fitted values. Pass the latest `rev` you received as `base_rev`; if an entity this call touches changed after it, the call fails with REVISION_CONFLICT: re-read and retry.
+
+<details>
+<summary>Esquema de entrada</summary>
+
+```json
+{
+  "$defs": {
+    "MasterId": {
+      "description": "Stable identifier of a master.",
+      "format": "uuid",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Arguments of `metrics_fit`: the document, the base revision and the master (the default master when omitted).",
+  "properties": {
+    "base_rev": {
+      "description": "The latest `rev` you received for this document.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "doc": {
+      "description": "Document handle (`doc_...`) returned by document_create or document_open.",
+      "type": "string"
+    },
+    "dry_run": {
+      "default": false,
+      "description": "Only plan the call: change nothing and return `{rev, plan}`, the plan of what the call would do, with a `plan_token` that plan_commit can run once the user confirms.",
+      "type": "boolean"
+    },
+    "master": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MasterId"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The master to fit (an id from document_inspect); the default master\nwhen omitted."
+    }
+  },
+  "required": [
+    "doc",
+    "base_rev"
+  ],
+  "title": "MetricsFitArgs",
   "type": "object"
 }
 ```

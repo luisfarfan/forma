@@ -14,8 +14,8 @@ use crate::engine::Engine;
 use crate::errors::ToolError;
 use crate::tools::{
     capabilities, charset, components, document, edit_batch, export, font, geometry, glyphs,
-    history, kerning, metrics, outlines, pipeline, plans, preview, quality, sheet, stroke, synth,
-    trace,
+    history, kerning, metrics, metrics_fit, outlines, pipeline, plans, preview, quality, sheet,
+    stroke, synth, trace,
 };
 
 /// A group of related tools that a facade can enable or disable together.
@@ -177,7 +177,7 @@ pub struct CommandSpec {
 }
 
 /// Every command, in the exact registration order of the public API.
-static REGISTRY: [CommandSpec; 55] = [
+static REGISTRY: [CommandSpec; 56] = [
     // core
     capabilities::SPEC,
     document::CREATE,
@@ -246,6 +246,8 @@ static REGISTRY: [CommandSpec; 55] = [
     // style synthesis (Hito 2.5)
     synth::STYLE_EXTRACT,
     synth::SYNTHESIZE,
+    // production fonts (Hito 2.6)
+    metrics_fit::SPEC,
 ];
 
 /// The tools of the `image-font` profile, in registry order: what turning
