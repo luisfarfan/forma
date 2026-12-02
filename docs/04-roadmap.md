@@ -1,6 +1,6 @@
 # 04 — Roadmap
 
-> Estado: revisión 4 (motor primero, hitos guiados por fuentes demo y interfaz gráfica al final; ADR 0008) · 2026-10-17. **Hito 1 completado** (CI en verde en los 3 SO, fuzzing nocturno en verde). **Hito 2 completado** (PR #2). **Hito 2.5 completado** (PR #3). Desde el 2026-11-02 rige macOS primero (ADR 0011).
+> Estado: revisión 4 (motor primero, hitos guiados por fuentes demo y interfaz gráfica al final; ADR 0008) · 2026-10-17. **Hito 1 completado** (CI en verde en los 3 SO, fuzzing nocturno en verde). **Hito 2 completado** (PR #2). **Hito 2.5 completado** (PR #3). Desde el 2026-11-02 rige macOS primero (ADR 0011). **Hito 2.6 en curso** (2026-12-01, ADR 0012); desde el 2026-12-01 el trabajo va directo a `main`.
 > Tamaños relativos: **S** < 2 sem · **M** 2–5 sem · **L** 5–10 sem · **XL** > 10 sem, para un equipo pequeño (1–2 ingenieros + agentes). Son **estimaciones [H]**, no compromisos.
 > **Regla general:** un hito no se cierra sin que pasen sus criterios de aceptación automatizados **en macOS**, y, cuando se indica, una prueba manual con un diseñador. Hasta el Hito 2 se exigían macOS, Windows y Ubuntu 24.04; desde el 2026-11-02 rige **macOS primero** (ADR 0011), y los tres sistemas vuelven a ser obligatorios en el Hito 9. Donde los criterios de los hitos siguientes dicen "en los 3 SO", hasta el Hito 9 se lee "en macOS".
 > Los criterios de los Hitos 3–9 son **provisionales [H]**: cada hito tendrá su especificación, como la del Hito 2, antes de empezar.
@@ -28,8 +28,9 @@ Así, MCP no es trabajo "al final", sino parte de cada entrega. El núcleo sigue
 flowchart LR
   F0["Fase 0 ✔<br/>Investigación rev. 2"] --> H1["Hito 1 ✔<br/>Núcleo headless + MCP + CLI<br/>3 SO"]
   H1 --> H2["Hito 2 ✔<br/>Imagen → fuente completa<br/>unicase-es"]
-  H2 --> H25["Hito 2.5<br/>Imagen → fuente autónoma<br/>mínima IA"]
-  H25 --> H3["Hito 3<br/>Fuente original líquida + muestra de dominio público<br/>anchors · mark/mkmk · alternativas · ligaduras · features"]
+  H2 --> H25["Hito 2.5 ✔<br/>Imagen → fuente autónoma<br/>mínima IA"]
+  H25 --> H26["Hito 2.6<br/>Fuente lista para producción<br/>métricas · licencia · minúsculas"]
+  H26 --> H3["Hito 3<br/>Fuente original líquida + muestra de dominio público<br/>anchors · mark/mkmk · alternativas · ligaduras · features"]
   H3 --> H4["Hito 4<br/>Reconstrucción de fuentes OFL premium<br/>UFO · designspace · .glyphs"]
   H4 --> H5["Hito 5<br/>Multi-master y variables"]
   H5 --> H6["Hito 6<br/>CFF/OTF y hinting"]
@@ -43,6 +44,7 @@ flowchart LR
 | Hito 1 ✔ | "Forma Demo" (`.notdef space A B C H O a b c n o`) | Un agente crea, valida y exporta una fuente real por MCP, sin UI, en los 3 SO | L |
 | Hito 2 | Alfabeto A–Z dibujado a mano por la hermana del responsable (local, fuera del repositorio) | De una imagen de un alfabeto a una fuente unicase completa (89 glifos, 119 códigos), espaciada, con kerning, validada y lista para la web | L |
 | Hito 2.5 | El mismo alfabeto + corpus propio, OFL (Inter, EB Garamond, Fraunces, Patrick Hand) y casos orgánicos generados por código | `font_from_image`: una imagen se convierte en una fuente fiel y editable con una operación del motor; la IA solo supervisa; síntesis estilística con revisión; benchmark A/B/C | L |
+| Hito 2.6 | La fuente del Hito 2.5 + una fuente de prueba propia con minúsculas | Una fuente que funciona en apps web, iOS y Android: misma altura de línea en CoreText, Chrome y HarfBuzz, permisos instalables, licencia declarada, minúsculas propias (`latin-es-en`) | M |
 | Hito 3 | Fuente original "líquida" + muestra de dominio público | Anchors, `mark`/`mkmk`, alternativas, ligaduras y features OpenType de punta a punta | L |
 | Hito 4 | Fuentes OFL premium, reconstruidas desde sus fuentes públicas | Importación de UFO, designspace y `.glyphs`; el binario propio se compara con el oficial | L |
 | Hito 5 | Fuente variable de 2 ejes y 4 masters | Multi-master y variables creadas por un agente vía MCP, verificadas contra fontTools | L |
@@ -243,6 +245,22 @@ Todos están automatizados en la CI de los 3 SO, salvo el 8, que es la demo manu
 **Criterios de aceptación:** §8.4 de la especificación (calidad sin regresión, E y H resueltas sin intervención, síntesis marcada y revisable, modo C sin IA, consumo medido y publicado, disciplina de contrato y CI en los 3 SO).
 
 **Tamaño:** L.
+
+---
+
+## Hito 2.6 — Fuente lista para producción  (en curso)
+
+> Diseño vinculante: `docs/superpowers/specs/2026-12-01-hito2-6-fuente-lista-para-produccion-design.md` (aprobado por delegación del responsable el 2026-12-01). ADR 0012. Trabajo directo en `main`.
+
+**Objetivo:** una fuente creada con FORMA, sin configuración adicional, se incluye en una app web, iOS o Android con la misma altura de línea en todas, sin recortes, con licencia y permisos declarados, y con mayúsculas y minúsculas propias para español e inglés.
+
+**Entregables:** regla de métricas verticales (`metrics_fit`, etapa `fit_metrics`), metadatos de licencia y permisos (formato v4), `gasp`, perfil `latin-es-en` con `dotlessi` y cobertura `latin-west`, minúsculas desde imagen (`mode: add`, escala por clase de letra, `source_label`), `validate` con objetivo `app`, oráculo de altura de línea en CoreText, Chrome y HarfBuzz, y página de prueba para teléfonos.
+
+**Criterios de aceptación:** §8 de la especificación.
+
+**Fuera de alcance:** negrita (Hito 5), hinting real (Hito 6), `STAT` (Hito 5), anclas (Hito 3), generación de imágenes dentro de FORMA (Hito 8).
+
+**Tamaño:** M.
 
 ---
 
