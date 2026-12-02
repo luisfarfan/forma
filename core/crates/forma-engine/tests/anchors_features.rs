@@ -444,3 +444,48 @@ fn a_mark_without_a_base_anchor_warns() {
         .expect("anchors.mark_unattached");
     assert_eq!(finding["severity"], json!("warning"));
 }
+
+#[test]
+fn clearing_written_feature_code_needs_approval() {
+    // Review finding: erasing hand-written feature code is destructive and
+    // asks for a plan under the default policy, as features_set says.
+    let dir = tempfile::tempdir().expect("tmp");
+    let mut engine = engine_in(dir.path());
+    let (doc, rev) = font(&mut engine);
+    let code = "languagesystem DFLT dflt;\n";
+    let written = ok(
+        &mut engine,
+        "features_set",
+        json!({ "doc": doc, "base_rev": rev, "code": code }),
+    );
+    let rev = rev_of(&written);
+    let error = call(
+        &mut engine,
+        "features_set",
+        json!({ "doc": doc, "base_rev": rev, "code": "" }),
+    )
+    .expect_err("clearing written code needs approval");
+    assert_eq!(error.code, ErrorCode::ApprovalRequired, "{error:?}");
+    let got = ok(&mut engine, "features_get", json!({ "doc": doc }));
+    assert_eq!(got["code"], json!(code));
+    // Writing code where there was none, or toggling `automatic`, does not.
+    let toggled = ok(
+        &mut engine,
+        "features_set",
+        json!({ "doc": doc, "base_rev": rev, "automatic": false }),
+    );
+    assert!(rev_of(&toggled) > rev);
+}
+
+#[test]
+fn glyph_compose_describes_composing_by_anchors() {
+    // Review finding: agents find tools by their descriptions, and composing
+    // by anchors is this milestone's main path.
+    let description = forma_engine::find("glyph_compose")
+        .expect("registered")
+        .description;
+    for needle in ["\"anchor\"", "`anchor`", "anchor_missing", "carries"] {
+        assert!(description.contains(needle), "{needle}: {description}");
+    }
+    assert!(description.chars().count() <= 1000, "{description}");
+}

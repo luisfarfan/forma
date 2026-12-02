@@ -127,6 +127,7 @@ impl Steps {
     /// nothing older than the call); a transform with a singular matrix
     /// (`|a·d − b·c| < 1e-9`) always does, since it collapses the contour;
     /// setting a kerning pair to 0 does when the pair is there and was there
+    /// before the call; clearing feature code does when the font had code
     /// before the call.
     fn destroys(&self, cmd: &Command) -> bool {
         match cmd {
@@ -170,6 +171,10 @@ impl Steps {
                 font.kerning.pair(master, first, second).is_some()
                     && self.before.kerning.pair(master, first, second).is_some()
             }
+            // Clearing feature code written before the call erases it.
+            Command::SetFeatures {
+                code: Some(code), ..
+            } => code.trim().is_empty() && !self.before.features.code.trim().is_empty(),
             _ => false,
         }
     }
