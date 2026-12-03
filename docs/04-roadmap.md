@@ -1,6 +1,6 @@
 # 04 — Roadmap
 
-> Estado: revisión 4 (motor primero, hitos guiados por fuentes demo y interfaz gráfica al final; ADR 0008) · 2026-10-17. **Hito 1 completado** (CI en verde en los 3 SO, fuzzing nocturno en verde). **Hito 2 completado** (PR #2). **Hito 2.5 completado** (PR #3). Desde el 2026-11-02 rige macOS primero (ADR 0011). **Hito 2.6 completado** (2026-12-02, ADR 0012). Desde el 2026-12-01 el trabajo va directo a `main`.
+> Estado: revisión 4 (motor primero, hitos guiados por fuentes demo y interfaz gráfica al final; ADR 0008) · 2026-10-17. **Hito 1 completado** (CI en verde en los 3 SO, fuzzing nocturno en verde). **Hito 2 completado** (PR #2). **Hito 2.5 completado** (PR #3). Desde el 2026-11-02 rige macOS primero (ADR 0011). **Hito 2.6 completado** (2026-12-02, ADR 0012). **Hito 3 completado** (2026-12-02, ADR 0013; falta que el responsable apruebe la hoja de prueba). Desde el 2026-12-01 el trabajo va directo a `main`.
 > Tamaños relativos: **S** < 2 sem · **M** 2–5 sem · **L** 5–10 sem · **XL** > 10 sem, para un equipo pequeño (1–2 ingenieros + agentes). Son **estimaciones [H]**, no compromisos.
 > **Regla general:** un hito no se cierra sin que pasen sus criterios de aceptación automatizados **en macOS**, y, cuando se indica, una prueba manual con un diseñador. Hasta el Hito 2 se exigían macOS, Windows y Ubuntu 24.04; desde el 2026-11-02 rige **macOS primero** (ADR 0011), y los tres sistemas vuelven a ser obligatorios en el Hito 9. Donde los criterios de los hitos siguientes dicen "en los 3 SO", hasta el Hito 9 se lee "en macOS".
 > Los criterios de los Hitos 3–9 son **provisionales [H]**: cada hito tendrá su especificación, como la del Hito 2, antes de empezar.
@@ -264,9 +264,9 @@ Todos están automatizados en la CI de los 3 SO, salvo el 8, que es la demo manu
 
 ---
 
-## Hito 3 — Fuente original líquida y muestra de dominio público
+## Hito 3 — Fuente original líquida y muestra de dominio público  ✔ **completado** (2026-12-02, en `main`; estado, evidencia y lo que falta del responsable en `docs/qa/hito3/README.md`)
 
-> Criterios provisionales [H]; se fijan en la especificación del hito.
+> Los criterios definitivos están en la especificación (`docs/superpowers/specs/2026-12-02-hito3-anclas-y-features-design.md`, §8). La muestra histórica de dominio público quedó para más adelante (§10, decisión 3): elegir el escaneo y su procedencia es del responsable.
 
 **Fuente demo:** una fuente **original** en el estilo "líquido" del Hito 2, diseñada con FORMA, con diacríticos por anclas, alternativas y ligaduras; y una **muestra de dominio público** (con su procedencia documentada en `tests/fixtures/<nombre>/`) que ejercita anclas y marcas con datos reales. La muestra concreta se elige al escribir la especificación.
 

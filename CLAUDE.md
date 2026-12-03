@@ -4,8 +4,8 @@ FORMA es un editor tipográfico profesional **multiplataforma (macOS, Windows, L
 
 **FORMA es open source, sin fines comerciales, bajo `MIT OR Apache-2.0`.**
 
-**Estado: Hito 1 completado** (núcleo headless + MCP + CLI; ver `docs/04-roadmap.md`): CI en verde en macOS, Windows y Ubuntu (PR #1, 2026-10-17) y fuzzing nocturno en verde (los dos objetivos). **Hito 2 completado** (PR #2, 2026-10-18): de una imagen de un alfabeto a una fuente completa (diseño en `docs/superpowers/specs/2026-10-17-hito2-imagen-a-fuente-design.md`). **Hito 2.5 completado** (PR #3; estado y evidencia en `docs/qa/hito2-5/README.md`; desde aquí rige macOS primero, ADR 0011): imagen → fuente autónoma con mínima IA; diseño vinculante en `docs/superpowers/specs/2026-10-18-hito2-5-imagen-a-fuente-autonoma-design.md`, ADR 0010. **Hito 2.6 completado** (2026-12-02; fuente lista para producción: métricas, licencia, minúsculas; estado y evidencia en `docs/qa/hito2-6/README.md`, ADR 0012; queda del responsable la prueba en teléfonos reales y la licencia de la fuente de la hermana). Desde el 2026-12-01 el responsable pidió trabajar **directo en `main`** (commits y pushes sin ramas ni PR) hasta la v1.0. **La interfaz gráfica va al final del roadmap** (Hito 8; ADR 0008): motor primero, hitos guiados por fuentes demo. Repositorio público: `github.com/luisfarfan/forma`.
-- **Aprobado:** Rust como núcleo, licencia MIT OR Apache-2.0, Hitos 1, 2, 2.5 y 2.6, instalación justificada de sus dependencias.
+**Estado: Hito 1 completado** (núcleo headless + MCP + CLI; ver `docs/04-roadmap.md`): CI en verde en macOS, Windows y Ubuntu (PR #1, 2026-10-17) y fuzzing nocturno en verde (los dos objetivos). **Hito 2 completado** (PR #2, 2026-10-18): de una imagen de un alfabeto a una fuente completa (diseño en `docs/superpowers/specs/2026-10-17-hito2-imagen-a-fuente-design.md`). **Hito 2.5 completado** (PR #3; estado y evidencia en `docs/qa/hito2-5/README.md`; desde aquí rige macOS primero, ADR 0011): imagen → fuente autónoma con mínima IA; diseño vinculante en `docs/superpowers/specs/2026-10-18-hito2-5-imagen-a-fuente-autonoma-design.md`, ADR 0010. **Hito 2.6 completado** (2026-12-02; fuente lista para producción: métricas, licencia, minúsculas; estado y evidencia en `docs/qa/hito2-6/README.md`, ADR 0012; queda del responsable la prueba en teléfonos reales y la licencia de la fuente de la hermana). **Hito 3 completado** (2026-12-02; anclas, features OpenType y shaping, formato v5; estado y evidencia en `docs/qa/hito3/README.md`, ADR 0013; queda del responsable aprobar la hoja de prueba de "Gota Demo"). Desde el 2026-12-01 el responsable pidió trabajar **directo en `main`** (commits y pushes sin ramas ni PR) hasta la v1.0. **La interfaz gráfica va al final del roadmap** (Hito 8; ADR 0008): motor primero, hitos guiados por fuentes demo. Repositorio público: `github.com/luisfarfan/forma`.
+- **Aprobado:** Rust como núcleo, licencia MIT OR Apache-2.0, Hitos 1, 2, 2.5, 2.6 y 3, instalación justificada de sus dependencias.
 - **No aprobado aún:** el toolkit de UI. No construyas el editor gráfico ni instales Qt o Slint hasta aprobar el Hito 8 (spike de UI).
 
 ## Documentos de referencia (leer antes de trabajar)
@@ -34,9 +34,10 @@ FORMA es un editor tipográfico profesional **multiplataforma (macOS, Windows, L
   - `forma-interop`: exportación UFO.
   - `forma-compile`: fontc.
   - `forma-validate`.
-  - `forma-render`: vello_cpu.
+  - `forma-render`: vello_cpu; shaping con harfrust.
   - `forma-trace`: imagen a contornos (`image`, `visioncortex`; ADR 0009).
   - `forma-spacing`: espaciado, kerning automático y colisiones.
+  - `forma-features`: código de features (fea-rs): validación, combinación, features automáticas y categorías `GDEF`.
   - `forma-synth`: síntesis de estilo (kit de estilo, recetas como datos, puntuación que rechaza).
   - `forma-bench` (solo desarrollo): corpus y benchmark del pipeline imagen → fuente.
   - `forma-mcp`: rmcp.

@@ -222,3 +222,15 @@ Todos están automatizados en la CI de macOS (ADR 0011), salvo la aprobación vi
 5. FEA inválido se rechaza al guardar, en lugar de guardarse con avisos. Costo si es un error: no se puede guardar un FEA a medio escribir.
 6. Las marcas se exportan con avance 0. Costo si es un error: un programa sin shaping superpone la marca a la letra siguiente, que es la conducta estándar de las marcas combinantes.
 7. `text_shape` es una herramienta nueva de lectura, para que agentes y tests comprueben el shaping sin mirar imágenes.
+
+## 11. Enmiendas de la implementación (2026-12-02)
+
+Las decisiones completas, con su costo si son un error, están en `docs/qa/hito3/decisiones.md`.
+
+1. **Códigos de error.** `FEA_INVALID` y `ANCHOR_MISSING` no son códigos nuevos: los once `ErrorCode` son un contrato. El FEA inválido es `INVALID_ARGUMENT` (en `features_set`) o `COMPILE_FAILED` (al exportar y en `text_shape`), con `details.reason = "fea_invalid"` y `details.diagnostics` (línea, columna, mensaje). Un ancla que falta es `NOT_FOUND` con `details.reason = "anchor_missing"`, `glyph` y `anchor`. Donde esta especificación dice `FEA_INVALID` o `ANCHOR_MISSING`, léase así.
+2. **Toolsets.** `anchor_set` y `anchors_auto` van en `components`; `features_get`, `features_set` y `features_generate`, en un toolset nuevo, `features`; `text_shape`, en `preview`.
+3. **Fuente líquida.** `forma_bench::liquid::liquid_sheet` devuelve una `Scene` del corpus (no una `RgbImage`); se renderiza con `degrade::finish`.
+4. **Marcas con código.** Las marcas sintetizadas llevan su punto combinante (U+0300–U+0327): sin él, `n` + U+0301 (criterio 1) no llega a la marca.
+5. **Avance de las marcas en `validate`.** `binary.hmtx` espera 0 en las marcas, como las escribe la exportación (§10, decisión 6).
+6. **`dotlessi` antes de las anclas.** `font_from_image` deriva `dotlessi` antes de la etapa de anclas, para que `í` se componga por anclas como las demás.
+7. **Pendiente de una fila.** El trazador mide la inclinación de una fila solo con las piezas de al menos media altura típica, para que las marcas dibujadas al final de una fila no la inclinen.
